@@ -1,0 +1,185 @@
+{
+  "questions": [
+    {
+      "text": "From what time can you check in?",
+      "kind": "single",
+      "section": "Arrival",
+      "quote": "Check-in is from 3:00 PM.",
+      "options": [
+        "10:00 AM",
+        "1:00 PM",
+        "3:00 PM",
+        "9:00 PM"
+      ],
+      "correct": [
+        2
+      ]
+    },
+    {
+      "text": "What do you do with the keys at check-out?",
+      "kind": "single",
+      "section": "Arrival",
+      "quote": "Leave both keys on the kitchen counter and pull the door closed.",
+      "options": [
+        "Leave them on the kitchen counter",
+        "Give them to a neighbor",
+        "Leave them in the lobby",
+        "Take them with you"
+      ],
+      "correct": [
+        0
+      ]
+    },
+    {
+      "text": "Until what time can visitors come?",
+      "kind": "single",
+      "section": "Who can stay",
+      "quote": "Visitors may come until 9:00 PM and must sign in at the concierge desk.",
+      "options": [
+        "7:00 PM",
+        "9:00 PM",
+        "11:00 PM",
+        "At any time"
+      ],
+      "correct": [
+        1
+      ]
+    },
+    {
+      "text": "What are the quiet hours?",
+      "kind": "single",
+      "section": "Quiet",
+      "quote": "Quiet hours are 9:00 PM to 7:00 AM.",
+      "options": [
+        "8:00 AM to 8:00 PM",
+        "10:00 PM to 8:00 AM",
+        "7:00 AM to 11:00 PM",
+        "9:00 PM to 7:00 AM"
+      ],
+      "correct": [
+        3
+      ]
+    },
+    {
+      "text": "On which day is the pool closed?",
+      "kind": "single",
+      "section": "Pool",
+      "quote": "The pool is closed on Mondays for cleaning.",
+      "options": [
+        "Monday",
+        "Friday",
+        "Saturday",
+        "Sunday"
+      ],
+      "correct": [
+        0
+      ]
+    },
+    {
+      "text": "Which two vehicles are not allowed?",
+      "kind": "multi",
+      "section": "Cars",
+      "quote": "There is no garage, so height is not a problem, but trailers and campers are not allowed.",
+      "options": [
+        "Trailers",
+        "Small cars",
+        "Campers",
+        "Tall cars"
+      ],
+      "correct": [
+        0,
+        2
+      ]
+    },
+    {
+      "text": "How long can a dog stay alone in the unit?",
+      "kind": "single",
+      "section": "Pets",
+      "quote": "Dogs up to 15 kg are welcome for a $30 per stay fee, maximum one per unit, always on a leash in common areas and never left alone in the unit for more than four hours.",
+      "options": [
+        "Up to two hours",
+        "Up to four hours",
+        "All day",
+        "Up to 48 hours"
+      ],
+      "correct": [
+        1
+      ]
+    },
+    {
+      "text": "How is damage found at check-out charged?",
+      "kind": "single",
+      "section": "Money",
+      "quote": "Instead, damage found at check-out is charged to the card on file, with photos sent to you within 48 hours.",
+      "options": [
+        "From a deposit",
+        "In cash at the desk",
+        "To the card on file",
+        "It is not charged"
+      ],
+      "correct": [
+        2
+      ]
+    },
+    {
+      "text": "What happens after the second noise complaint?",
+      "kind": "single",
+      "section": "Quiet",
+      "quote": "The second ends the stay.",
+      "options": [
+        "You get a written warning",
+        "You pay $250",
+        "Nothing happens",
+        "The stay ends"
+      ],
+      "correct": [
+        3
+      ]
+    },
+    {
+      "text": "What happens to a second car without a permit?",
+      "kind": "single",
+      "section": "Cars",
+      "quote": "A second car costs $12 per night and needs a permit from the concierge; without a permit it is ticketed by the city.",
+      "options": [
+        "It is ticketed by the city",
+        "It pays $30 per stay",
+        "It can use a resident's space",
+        "It parks for free"
+      ],
+      "correct": [
+        0
+      ]
+    },
+    {
+      "text": "Who can sleep in the unit?",
+      "kind": "single",
+      "section": "Who can stay",
+      "quote": "Only the people named on the reservation may sleep in the unit.",
+      "options": [
+        "Any visitor",
+        "Only the people named on the reservation",
+        "Anyone who signs in",
+        "Any adult"
+      ],
+      "correct": [
+        1
+      ]
+    },
+    {
+      "text": "Who must be with a child under 12 at the pool?",
+      "kind": "single",
+      "section": "Pool",
+      "quote": "Children under 12 must be with an adult.",
+      "options": [
+        "The concierge",
+        "Another child",
+        "An adult",
+        "A resident"
+      ],
+      "correct": [
+        2
+      ]
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-import { splitSections } from "../sources/sections.ts";
+import { splitBlocks, splitSections, splitSentences } from "../sources/sections.ts";
 import { normalizeText } from "./text.ts";
 
 export interface Rule {
@@ -7,19 +7,21 @@ export interface Rule {
   sentence: string;
 }
 
-// Splits after a period, except the one in "a.m." and "p.m.". Each piece keeps its last space.
-const SENTENCE_START = /(?<=[.!?] )(?<!\b[ap]\.m\. )/;
-
 /** An LLM often wraps a quote in quotation marks or closes it with its own period. */
 export function cleanQuote(quote: string): string {
   return normalizeText(quote).replace(/^["'\s]+/, "").replace(/["'\s.,;:!\u2026]+$/, "");
 }
 
+// Longer than any real sentence. It also keeps the search pattern small.
+const MAX_QUOTE_LENGTH = 1000;
+
 /** Finds the rule that a quote comes from. The words must be the same, inside a section. */
 export function findRule(markdown: string, quote: string): Rule | undefined {
-  const pattern = wholeWords(cleanQuote(quote));
+  const words = cleanQuote(quote);
+  if (words.length > MAX_QUOTE_LENGTH) return undefined;
+  const pattern = wholeWords(words);
   for (const { title, text } of splitSections(markdown)) {
-    for (const block of splitBlocks(text)) {
+    for (const block of splitBlocks(text).map(normalizeText)) {
       const match = pattern.exec(block);
       if (match) {
         const sentence = sentencesBetween(block, match.index, match.index + match[0].length);
@@ -30,14 +32,6 @@ export function findRule(markdown: string, quote: string): Rule | undefined {
   return undefined;
 }
 
-/** Paragraphs and bullets of a section, normalized and without inner headings. */
-function splitBlocks(text: string): string[] {
-  return text
-    .replace(/^#+[ \t].*$/gm, "")
-    .split(/\n[ \t]*\n|\n(?=[ \t]*[-*+][ \t])/)
-    .map(normalizeText);
-}
-
 /** Matches the text without cutting a word or a number in half, as in "$25" inside "$250". */
 function wholeWords(text: string): RegExp {
   const literal = text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
@@ -46,7 +40,7 @@ function wholeWords(text: string): RegExp {
 
 function sentencesBetween(block: string, start: number, end: number): string {
   let position = 0;
-  const touched = block.split(SENTENCE_START).filter((sentence) => {
+  const touched = splitSentences(block).filter((sentence) => {
     const sentenceStart = position;
     position += sentence.length;
     return sentenceStart < end && position > start;

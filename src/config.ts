@@ -23,6 +23,7 @@ const envSchema = z
       .optional(),
     LLM_API_KEY: optionalText,
     LLM_MODEL: optionalText,
+    LLM_REASONING_EFFORT: z.enum(["low", "medium", "high"], { error: "must be low, medium or high" }).optional(),
     LLM_TIMEOUT_MS: wholeNumber
       .min(1, "must be between 1 and 120000")
       .max(120000, "must be between 1 and 120000")
@@ -67,6 +68,7 @@ export function parseConfig(env: Env) {
       baseUrl: values.LLM_BASE_URL,
       apiKey: values.LLM_API_KEY,
       model: values.LLM_MODEL,
+      reasoningEffort: values.LLM_REASONING_EFFORT,
       timeoutMs: values.LLM_TIMEOUT_MS,
     },
     passThresholdPct: values.PASS_THRESHOLD_PCT,

@@ -1,0 +1,186 @@
+{
+  "questions": [
+    {
+      "text": "What time does check-in open?",
+      "kind": "single",
+      "section": "Check-in and check-out",
+      "quote": "Check-in opens at 4:00 PM.",
+      "options": [
+        "11:00 AM",
+        "4:00 PM",
+        "8:00 PM",
+        "10:00 PM"
+      ],
+      "correct": [
+        1
+      ]
+    },
+    {
+      "text": "How much does late check-out cost?",
+      "kind": "single",
+      "section": "Check-in and check-out",
+      "quote": "Late check-out costs $40 per hour and must be requested before 8:00 PM the night before.",
+      "options": [
+        "$18 per hour",
+        "$25 per hour",
+        "$40 per hour",
+        "$300 per hour"
+      ],
+      "correct": [
+        2
+      ]
+    },
+    {
+      "text": "When does your door code arrive?",
+      "kind": "single",
+      "section": "Check-in and check-out",
+      "quote": "Your door code arrives by SMS two hours before check-in.",
+      "options": [
+        "Two hours before check-in",
+        "At check-out time",
+        "The night before",
+        "When you call the front desk"
+      ],
+      "correct": [
+        0
+      ]
+    },
+    {
+      "text": "When can visitors come?",
+      "kind": "single",
+      "section": "Guests and visitors",
+      "quote": "Visitors are welcome between 9:00 AM and 10:00 PM.",
+      "options": [
+        "At any time",
+        "Only on Sundays",
+        "6:00 AM to 11:00 PM",
+        "9:00 AM to 10:00 PM"
+      ],
+      "correct": [
+        3
+      ]
+    },
+    {
+      "text": "What are the quiet hours?",
+      "kind": "single",
+      "section": "Noise",
+      "quote": "Quiet hours are 10:00 PM to 8:00 AM every day.",
+      "options": [
+        "9:00 AM to 10:00 PM",
+        "10:00 PM to 8:00 AM",
+        "6:00 AM to 11:00 PM",
+        "8:00 AM to 8:00 PM"
+      ],
+      "correct": [
+        1
+      ]
+    },
+    {
+      "text": "Which two things are not allowed on a balcony?",
+      "kind": "multi",
+      "section": "Smoking and pets",
+      "quote": "Smoking and vaping are not allowed anywhere in the building, including balconies.",
+      "options": [
+        "Smoking",
+        "Reading",
+        "Vaping",
+        "Having breakfast"
+      ],
+      "correct": [
+        0,
+        2
+      ]
+    },
+    {
+      "text": "What is true about garage parking?",
+      "kind": "multi",
+      "section": "Parking",
+      "quote": "A spot must be booked in advance and costs $18 per night; it is not included in the reservation.",
+      "options": [
+        "It is included in the reservation",
+        "It must be booked in advance",
+        "It is free on Sundays",
+        "It costs $18 per night"
+      ],
+      "correct": [
+        1,
+        3
+      ]
+    },
+    {
+      "text": "When is the security deposit released if there is no damage?",
+      "kind": "single",
+      "section": "Deposits and damages",
+      "quote": "A $250 security deposit is held on your card at check-in and released within 7 days after check-out if no damage is found.",
+      "options": [
+        "At check-out",
+        "Within 7 days after check-out",
+        "Within 24 hours",
+        "It is not released"
+      ],
+      "correct": [
+        1
+      ]
+    },
+    {
+      "text": "What happens after two noise complaints in one stay?",
+      "kind": "single",
+      "section": "Noise",
+      "quote": "Two noise complaints in one stay end the stay without a refund.",
+      "options": [
+        "You pay a $300 fee",
+        "You get a written warning",
+        "The stay ends without a refund",
+        "Nothing happens"
+      ],
+      "correct": [
+        2
+      ]
+    },
+    {
+      "text": "What happens to a car parked in the garage without a booking?",
+      "kind": "single",
+      "section": "Parking",
+      "quote": "A car parked in the garage without a booking is towed at the owner's expense.",
+      "options": [
+        "It is towed at the owner's expense",
+        "It pays $18 per night",
+        "It gets a warning",
+        "It can stay until check-out"
+      ],
+      "correct": [
+        0
+      ]
+    },
+    {
+      "text": "What does a person staying past 10:00 PM need?",
+      "kind": "single",
+      "section": "Guests and visitors",
+      "quote": "Anyone staying past 10:00 PM counts as a guest and must be registered at the front desk with an ID.",
+      "options": [
+        "A door code",
+        "A parking spot",
+        "A deposit",
+        "To be registered at the front desk with an ID"
+      ],
+      "correct": [
+        3
+      ]
+    },
+    {
+      "text": "What must you not use during a fire alarm?",
+      "kind": "single",
+      "section": "Emergencies",
+      "quote": "Do not use the elevator during a fire alarm.",
+      "options": [
+        "The fire exits",
+        "The elevator",
+        "The hallway",
+        "The front desk number"
+      ],
+      "correct": [
+        1
+      ]
+    }
+  ]
+}

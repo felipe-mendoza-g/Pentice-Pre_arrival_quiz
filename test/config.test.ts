@@ -75,6 +75,7 @@ describe("parseConfig", () => {
     ["HOUSE_RULES_URLS", { HOUSE_RULES_URLS: `${RULES_URL};https://example.com/other.md` }],
     ["OPS_TOKEN", { OPS_TOKEN: "" }],
     ["LLM_PROVIDER", { LLM_PROVIDER: "other" }],
+    ["LLM_REASONING_EFFORT", { LLM_REASONING_EFFORT: "tiny" }],
     ["LLM_TIMEOUT_MS", { LLM_TIMEOUT_MS: "soon" }],
     ["LLM_TIMEOUT_MS", { LLM_TIMEOUT_MS: "0" }],
     ["LLM_TIMEOUT_MS", { LLM_TIMEOUT_MS: "99999999999" }],
@@ -111,6 +112,13 @@ describe("parseConfig", () => {
       LLM_BASE_URL: "secret-value",
     };
     expect(() => parseConfig(env)).toThrow(/^(?![\s\S]*secret-value)/);
+  });
+});
+
+describe("LLM_REASONING_EFFORT", () => {
+  it("is optional, because not every model accepts it", () => {
+    expect(parseConfig(minimalEnv).llm.reasoningEffort).toBeUndefined();
+    expect(parseConfig({ ...minimalEnv, LLM_REASONING_EFFORT: "low" }).llm.reasoningEffort).toBe("low");
   });
 });
 

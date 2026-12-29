@@ -149,6 +149,7 @@ describe("validateQuestion", () => {
     ["the same text", ["10:00 PM", "At **nine**", "at  nine", "7:00 PM"]],
     ["the same time", ["10:00 PM", "10 PM", "11:00 PM", "7:00 PM"]],
     ["the same time with a zero", ["10:00 PM", "7:00 AM", "07:00 AM", "7:00 PM"]],
+    ["the same time in 24 hours", ["10:00 PM", "22:00", "11:00 PM", "7:00 PM"]],
     ["the same amount", ["10:00 PM", "$2.50", "2.5", "7:00 PM"]],
     ["the same number in words", ["10:00 PM", "Two hours later", "2 hours later.", "7:00 PM"]],
   ])("rejects options with %s", (_case, options) => {
@@ -249,6 +250,7 @@ describe("validateQuestion", () => {
       { quote: "Vehicles taller than 2.0 m do not fit.", option: "Up to 2 m" },
       { quote: "Check-in opens at 4:00 PM every day.", option: "4 PM" },
       { quote: "Check-in opens at 4:00 PM every day.", option: "4:00 p.m." },
+      { quote: "The gym closes at 9:00 PM every day.", option: "At 21:00" },
       { quote: "The code arrives two hours before check-in.", option: "2 hours before" },
       { quote: "The code arrives 2 hours before check-in.", option: "Two hours before" },
       { quote: "Glass and cardboard go to the blue bins.", option: "The blue bins on level B1" },

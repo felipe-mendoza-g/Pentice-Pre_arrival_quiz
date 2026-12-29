@@ -23,7 +23,7 @@ const NUMBER_WORD = new RegExp(`\\b(${Object.keys(NUMBER_WORDS).join("|")})\\b`,
 // A digit right after a letter, as in "B1", is a label and not a number.
 const NUMBER = /(?<![a-z\d.:])(\d+(?:[.:]\d+)?)(?:\s*(am|pm)\b)?/g;
 
-/** Writes every number one way: "2.0" as "2", "4 p.m." and "04:00 PM" as "4:00 pm", "two" as "2". */
+/** Writes every number one way: "2.0" as "2", "4 p.m." and "04:00 PM" as "16:00", "two" as "2". */
 function unifyNumbers(text: string): string {
   return text
     .toLowerCase()
@@ -35,14 +35,23 @@ function unifyNumbers(text: string): string {
 }
 
 function unifyNumber(digits: string, period?: string): string {
+  if (!period && !digits.includes(":")) return String(Number(digits));
   const [hour, minutes = "00"] = digits.split(":");
-  if (period) return `${Number(hour)}:${minutes} ${period}`;
-  return digits.includes(":") ? `${Number(hour)}:${minutes}` : String(Number(digits));
+  return `${period ? to24Hours(Number(hour), period) : Number(hour)}:${minutes}`;
+}
+
+function to24Hours(hour: number, period: string): number {
+  return (hour % 12) + (period === "pm" ? 12 : 0);
 }
 
 /** The values in a text, to compare what they say and not how they are written. */
 export function findNumbers(text: string): Set<string> {
   return new Set([...unifyNumbers(text).matchAll(NUMBER)].map(([number]) => number));
+}
+
+/** The numbers of a text in one line, to compare two texts. Empty when there are none. */
+export function numbersKey(text: string): string {
+  return [...findNumbers(text)].sort().join("|");
 }
 
 /** Two options with the same key say the same, such as "10:00 PM" and "10 PM." */

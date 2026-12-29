@@ -1,7 +1,7 @@
 import { isCriticalRule } from "./critical.ts";
 import { cleanQuote, findRule, type Rule } from "./findRule.ts";
 import { type DraftQuestion, draftQuestionSchema, llmAnswerSchema } from "./schema.ts";
-import { findNumbers, normalizeText, optionKey } from "./text.ts";
+import { findNumbers, normalizeText, numbersKey, optionKey } from "./text.ts";
 
 export type RejectReason =
   | "invalid_json"
@@ -93,12 +93,18 @@ function numbersAreInQuote(question: DraftQuestion): boolean {
 /** Same text, or the same rule with the same answer in other words. */
 function isSameQuestion(question: DraftQuestion, rule: Rule, other: DraftQuestion, markdown: string): boolean {
   if (normalizeText(question.text) === normalizeText(other.text)) return true;
-  const sameRule = findRule(markdown, other.quote)?.sentence === rule.sentence;
-  return sameRule && answerKey(question) === answerKey(other);
+  return hasSameAnswer(question, other) && findRule(markdown, other.quote)?.sentence === rule.sentence;
 }
 
-function answerKey(question: DraftQuestion): string {
-  return correctOptions(question).map(optionKey).sort().join("|");
+/** Same words, or the same numbers in other words, such as "4:00 PM" and "At 4 PM". */
+function hasSameAnswer(question: DraftQuestion, other: DraftQuestion): boolean {
+  const [answer, otherAnswer] = [correctOptions(question), correctOptions(other)];
+  const numbers = numbersKey(answer.join(" | "));
+  return wordsKey(answer) === wordsKey(otherAnswer) || (numbers !== "" && numbers === numbersKey(otherAnswer.join(" | ")));
+}
+
+function wordsKey(options: readonly string[]): string {
+  return options.map(optionKey).sort().join("|");
 }
 
 function correctOptions({ options, correct }: DraftQuestion): string[] {

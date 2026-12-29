@@ -1,0 +1,32 @@
+import { describe, expect, it } from "vitest";
+import { buildPrompt } from "../src/quiz/prompt.ts";
+
+const promptFor = (count: number, criticalCount: number, acceptedTexts: string[] = []) =>
+  buildPrompt({ markdown: "## Noise\n\n- Be quiet.", count, criticalCount, acceptedTexts });
+
+describe("buildPrompt", () => {
+  it("asks for the full bank with a multi question and 4 critical ones", () => {
+    const { system, user } = promptFor(12, 4);
+
+    expect(system).toContain("Use ONLY the house rules provided");
+    expect(user).toContain("- Be quiet.");
+    expect(user).toContain("Write 12 questions.");
+    expect(user).toContain('Include at least 1 "multi" question.');
+    expect(user).toContain("At least 4 questions must be about rules");
+    expect(user).toContain("Do not repeat these questions: none");
+  });
+
+  it("does not ask for a multi question when every question must be critical, because those are single", () => {
+    const { user } = promptFor(1, 1);
+    expect(user).toContain("Write 1 question.");
+    expect(user).toContain("At least 1 question must be about rules");
+    expect(user).not.toContain('Include at least 1 "multi"');
+  });
+
+  it("asks for no critical questions when the bank has enough", () => {
+    const { user } = promptFor(3, 0, ["When do quiet hours start?"]);
+    expect(user).toContain("Do not write questions about rules");
+    expect(user).toContain('Include at least 1 "multi" question.');
+    expect(user).toContain('["When do quiet hours start?"]');
+  });
+});

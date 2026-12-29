@@ -70,6 +70,13 @@ Each one says who made it and why.
 | Section set by code | The section comes from where the quote is found, not from the LLM | Claude, approved by Pipe | A wrong but existing section was accepted |
 | Near repeats | The same rule with the same correct answer is rejected even if the wording changes | Claude, approved by Pipe | A retake could repeat something the guest already got right |
 | Options with the same value | Options such as "10:00 PM" and "10 PM" in one question are rejected | Claude, approved by Pipe | A guest could be right and score 0 |
+| Extra LLM rounds | They stop when the bank is valid (11 questions, 8 non-critical), even if there are not 12 | Pipe, on Claude's proposal | Question 12 is optional and could add up to 40 seconds of waiting |
+| Prompt of the extra rounds | Asks only for the critical questions still missing, and for a "multi" one only when there is room for a non-critical one | Pipe, on Claude's proposal | A round of one question asked for a "multi" that also had to be critical, which is always "single" |
+| One question per sentence without LLM | The generator without LLM uses each sentence once, and skips the sentences already used by the LLM | Pipe, on Claude's proposal | In a sentence with two values, one question showed the answer of the other |
+| Looking up a stored quiz | By content hash only, from any URL | Pipe, on Claude's proposal | The spec also asked for the same URL, which contradicted "Reusing the quiz" |
+| Rules hash | Ignores blank space at the end of the file | Pipe | The Gist removes the final newline, so the same rules had two hashes |
+| Values without LLM | Only bold values with a number are used | Claude, reported to Pipe | "not allowed" and "forbidden" were both right in the same question |
+| Reasoning effort | Optional `LLM_REASONING_EFFORT`; `low` for `openai/gpt-oss-120b` | Claude, to confirm with Pipe | By default the model spent up to 2,552 of its 3,072 output tokens on reasoning and the JSON was cut |
 | Graphify | Not used | Pipe | Not needed for this project |
 
 ## Open

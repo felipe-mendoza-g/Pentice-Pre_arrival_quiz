@@ -10,7 +10,7 @@ Times in minutes, approximate. Core total: about 4 hours.
 
 ## Tuesday Dec 29
 
-- [~] **0. Startup and tools** (15 + skills)
+- [x] **0. Startup and tools** (15 + skills)
   - Create the folder structure from `docs/SPEC.md` section 10.
   - `package.json`, strict tsconfig, Vitest, `.env.example`, `.gitignore` (includes `.env`,
     `.data/` and `docs/LEARNINGS.md`), `AI_LOG.md`, `TIME_LOG.md`, rules in `data/`.
@@ -21,18 +21,23 @@ Times in minutes, approximate. Core total: about 4 hours.
     limits page and propose the model.
   - Pipe publishes the two house-rules `.md` files himself (Gist or raw files) and gives Claude
     Code the two URLs for `HOUSE_RULES_URLS`. Until then, tests use the local copies in `data/`.
-  - Status Dec 29: code, dependencies and skills done. Open: the Groq key (Pipe adds it as a
-    network secret at the start of phase 3). Published rules, for `HOUSE_RULES_URLS`:
+  - Status Dec 29: done. The Groq key is a network secret of the cloud environment.
+    Published rules, for `HOUSE_RULES_URLS`:
     - https://gist.githubusercontent.com/felipe-mendoza-g/c464b717c833d34d9fb8cb9ca7a1d044/raw/31849bbdb9e1f0431c94951f00d029a88cf2f223/house-rules-harbor-lofts.md
     - https://gist.githubusercontent.com/felipe-mendoza-g/c464b717c833d34d9fb8cb9ca7a1d044/raw/31849bbdb9e1f0431c94951f00d029a88cf2f223/house-rules-pine-court.md
 - [x] **1. Scoring** (40): `src/scoring.ts` with all the vectors from spec section 6 green.
 - [x] **2. Schema and validation** (30): `quiz/schema.ts`, `quiz/validate.ts`, `quiz/critical.ts`.
   Each rule in section 7.3 with its test; a broken fixture does not throw an exception.
-- [~] **3. LLM and generation** (45): `llm/client.ts` (Groq + fake), `sources/`, `quiz/prompt.ts`,
+- [x] **3. LLM and generation** (45): `llm/client.ts` (Groq + fake), `sources/`, `quiz/prompt.ts`,
   `quiz/generate.ts` with timeout, retries and fallback to a stored quiz with the same hash, and
   `quiz/deterministic.ts` (no-LLM fallback, core). Timeout tested with a slow fake LLM.
   Run a real test with Groq here to measure how many questions validation rejects.
-- [ ] **4. Database** (40): migration runs in PGlite (the phase closes with PGlite); reload returns
+  - Real test, Dec 29, 3 banks per building with low reasoning: Harbor Lofts accepted 36 of 36 in 1.8 to
+    2.8 s; Pine Court accepted 33 of 41 in 2.2 to 4.5 s (5 critical ones were "multi", 3 were over the
+    critical limit). All 6 banks valid. Known limit: in at least 2 of the 6 banks the model invented a consequence
+    that the quoted rule does not state.
+  - Looking up a stored quiz by hash needs the database, so it is done and tested in phase 4.
+- [~] **4. Database** (40): migration runs in PGlite (the phase closes with PGlite); reload returns
   the same attempt; 409 after submitting; `generation_runs` logs every generation.
 - [ ] **5. Bank and draw** (20): `quiz/draw.ts`; fixed first attempt of 7 (5 non-critical + 2
   critical at the end), questions frozen per attempt.

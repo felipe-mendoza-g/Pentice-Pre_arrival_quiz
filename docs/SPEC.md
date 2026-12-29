@@ -180,13 +180,14 @@ Required test vectors (`test/scoring.test.ts`):
 
 ### 7.1 Flow
 
-1. `fetchRules(url)`: https only, 10 s timeout, 200 KB maximum, text. Compute the `sha256` of the
-   content. If `(url, hash)` already exists with a published quiz, return that quiz (the LLM is not called).
+1. `fetchRules(url)`: https only, 10 s timeout, 200 KB maximum, text. Redirects are not
+   followed. Compute the `sha256` of the content, ignoring blank space at the end. If a published quiz already
+   exists for that hash, from any URL, return it (the LLM is not called).
 2. Split the Markdown by `##` headings: a list of `{section, text}`.
 3. Call the LLM (7.2) with a 20 s timeout (`AbortController`). One retry on timeout or 5xx.
 4. Parse the JSON and validate with Zod (shape) and with `validateQuestion` (content, 7.3).
-5. 12 are requested. If fewer than 12 valid ones remain: request only the missing ones, at most 2 rounds, passing
-   the already accepted questions in the prompt to avoid repeats. Total budget of about 45 s.
+5. 12 are requested. If the valid ones do not make a valid bank (11 in total, 8 non-critical): request only the
+   missing ones up to 12, at most 2 rounds, passing the already accepted questions in the prompt to avoid repeats. Total budget of about 45 s.
    At most 4 critical questions are kept, in the order received; extra ones are discarded and logged in
    `generation_runs.rejected` with reason `critical_limit` (decided by Pipe, Dec 29). Discarded ones do
    not count towards the 12.
@@ -230,7 +231,10 @@ Schema:
 ```
 
 Prompt version: `quiz-v2`. Parameters: `response_format: {type: "json_object"}` when the provider supports it,
-`temperature: 0.3`. Store `prompt_version` in the quiz.
+`temperature: 0.3`, `reasoning_effort` from `LLM_REASONING_EFFORT` when it is set. Store `prompt_version` in the quiz.
+
+In the extra rounds the prompt asks only for the critical questions still missing (or for none), and asks for a
+"multi" question only when there is room for a non-critical one, because critical questions are always "single".
 
 ### 7.3 Validation (each rule has a test in `test/validate.test.ts`)
 
@@ -262,7 +266,8 @@ the 7 drawn questions; the bank is only where they are drawn from (written in AS
 A quiz built from old rules is never used, even if generation for the new rules fails (decided by Pipe, Dec 29).
 
 1. Last published quiz for the same `content_hash` (even if from another URL).
-2. Deterministic generator `deterministicQuiz(markdown)`: for each bold value (`**...**`)
+2. Deterministic generator `deterministicQuestions(markdown)`: for each sentence with a bold value (`**...**`)
+   that contains a number, one question per sentence and never about a sentence already in the bank,
    it builds a `single` question with the sentence blanked out ("Check-in opens at ____."), the correct
    answer and 3 distractors of the same type taken from other bold values in the same
    file (times with times, amounts with amounts, others with others). The full sentence is the
@@ -375,6 +380,7 @@ LLM_PROVIDER=openai-compatible
 LLM_BASE_URL=
 LLM_API_KEY=
 LLM_MODEL=
+LLM_REASONING_EFFORT=
 LLM_TIMEOUT_MS=20000
 PASS_THRESHOLD_PCT=75
 PORT=3000
