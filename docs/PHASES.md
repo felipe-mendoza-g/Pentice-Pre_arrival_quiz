@@ -23,8 +23,8 @@ Times in minutes, approximate. Core total: about 4 hours.
     Code the two URLs for `HOUSE_RULES_URLS`. Until then, tests use the local copies in `data/`.
   - Status Dec 29: done. The Groq key is a network secret of the cloud environment.
     Published rules, for `HOUSE_RULES_URLS`:
-    - https://gist.githubusercontent.com/felipe-mendoza-g/c464b717c833d34d9fb8cb9ca7a1d044/raw/31849bbdb9e1f0431c94951f00d029a88cf2f223/house-rules-harbor-lofts.md
-    - https://gist.githubusercontent.com/felipe-mendoza-g/c464b717c833d34d9fb8cb9ca7a1d044/raw/31849bbdb9e1f0431c94951f00d029a88cf2f223/house-rules-pine-court.md
+    - `harbor-lofts=https://gist.githubusercontent.com/felipe-mendoza-g/c464b717c833d34d9fb8cb9ca7a1d044/raw/31849bbdb9e1f0431c94951f00d029a88cf2f223/house-rules-harbor-lofts.md`
+    - `pine-court=https://gist.githubusercontent.com/felipe-mendoza-g/c464b717c833d34d9fb8cb9ca7a1d044/raw/31849bbdb9e1f0431c94951f00d029a88cf2f223/house-rules-pine-court.md`
 - [x] **1. Scoring** (40): `src/scoring.ts` with all the vectors from spec section 6 green.
 - [x] **2. Schema and validation** (30): `quiz/schema.ts`, `quiz/validate.ts`, `quiz/critical.ts`.
   Each rule in section 7.3 with its test; a broken fixture does not throw an exception.
@@ -50,11 +50,13 @@ Times in minutes, approximate. Core total: about 4 hours.
 - [x] **8. Real test** (15): Groq against the two URLs without changing code; save an example.
   - Saved in `docs/EXAMPLE.md`. Harbor Lofts: 11 questions from the LLM. Pine Court: 10 from the LLM and 2 without it,
     because of Groq's rate limit. Reading the 23 questions showed weak ones, listed at the end of the example.
-- [ ] **9. README** (25): HOW TO RUN, ASSUMPTIONS, NOT BUILT, AI LOG, TIME SPENT and the 5 decisions.
+- [~] **9. README** (25): HOW TO RUN, ASSUMPTIONS, NOT BUILT, AI LOG, TIME SPENT and the 5 decisions.
   - Notes to include: the reservation code is not checked against real bookings (no booking data was provided);
     one quiz per reservation and building, taken by the guest who made the booking.
   - The most-missed report shows only the current quiz of the building; older quizzes stay reachable by quiz id.
-  - A building is its rules URL, so the URL must stay the same when the rules change (a pinned Gist URL does not).
+  - A building is its id in `HOUSE_RULES_URLS`. Its rules and its link can change, but changing the id makes a new
+    building.
+  - `docs/EXAMPLE.md` is from before the building ids: repeat it once after E3, or before the submission.
 
 ## If time allows (in this order)
 

@@ -17,7 +17,6 @@ export interface MissedQuestion {
 
 export interface MostMissedReport {
   quizId: string;
-  sourceUrl: string;
   submittedAttempts: number;
   questions: MissedQuestion[];
 }
@@ -28,15 +27,15 @@ export interface MostMissedReport {
  */
 export async function getMostMissed(
   db: Queryable,
-  buildingUrl: string,
+  building: string,
   quizId?: string,
 ): Promise<MostMissedReport | undefined> {
   const [quiz] = await db.query<Omit<MostMissedReport, "questions">>(
-    `select q.id as "quizId", s.url as "sourceUrl",
+    `select q.id as "quizId",
        (select count(*)::int from attempts where quiz_id = q.id and status = 'submitted') as "submittedAttempts"
      from quizzes q join sources s on s.id = q.source_id
-     where s.url = $1 and ($2::uuid is null or q.id = $2) order by s.fetched_at desc limit 1`,
-    [buildingUrl, quizId ?? null],
+     where s.building = $1 and ($2::uuid is null or q.id = $2) order by s.fetched_at desc limit 1`,
+    [building, quizId ?? null],
   );
   if (!quiz) return undefined;
   const questions = await db.query<MissedQuestion>(
@@ -58,7 +57,6 @@ export async function getMostMissed(
 
 export interface GuestReport {
   attemptId: string;
-  sourceUrl: string;
   reservationCode: string;
   lastName: string;
   submittedAt: Date;
@@ -71,15 +69,15 @@ export interface GuestReport {
 /** The latest submitted attempt of a reservation in a building. */
 export async function getGuestReport(
   db: Queryable,
-  buildingUrl: string,
+  building: string,
   reservationCode: string,
 ): Promise<GuestReport | undefined> {
   const [attempt] = await db.query<Omit<GuestReport, "missedRules">>(
-    `select id as "attemptId", building_url as "sourceUrl", reservation_code as "reservationCode",
+    `select id as "attemptId", reservation_code as "reservationCode",
        guest_last_name as "lastName", submitted_at as "submittedAt", final_pct as "finalPct", passed
      from attempts
-     where building_url = $1 and reservation_key = $2 and status = 'submitted' order by submitted_at desc limit 1`,
-    [buildingUrl, reservationKey(reservationCode)],
+     where building = $1 and reservation_key = $2 and status = 'submitted' order by submitted_at desc limit 1`,
+    [building, reservationKey(reservationCode)],
   );
   if (!attempt) return undefined;
   const missedRules = await db.query<GuestReport["missedRules"][number]>(

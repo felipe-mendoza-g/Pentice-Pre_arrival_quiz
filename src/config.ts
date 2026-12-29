@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { loadEnvFile } from "node:process";
 import { z } from "zod";
+import { isBuildingId, parseBuilding } from "./building.ts";
 
 const optionalText = z.string().optional();
 const requiredText = z.string({ error: "is required" });
@@ -9,9 +10,13 @@ const wholeNumber = z.coerce.number({ error: "must be a number" }).int("must be 
 const envSchema = z
   .object({
     HOUSE_RULES_URLS: requiredText
-      .transform(splitList)
-      .refine((urls) => urls.length > 0, "needs at least one URL")
-      .refine((urls) => urls.every(isHttpsUrl), "must contain only https URLs, separated by commas"),
+      .transform((text) => splitList(text).map(parseBuilding))
+      .refine((buildings) => buildings.length > 0, "needs at least one building")
+      .refine(
+        (buildings) => buildings.every(({ id, rulesUrl }) => isBuildingId(id) && isHttpsUrl(rulesUrl)),
+        "must be a list such as harbor-lofts=https://..., separated by commas",
+      )
+      .refine((buildings) => new Set(buildings.map(({ id }) => id)).size === buildings.length, "must not repeat an id"),
     OPS_TOKEN: requiredText,
     DATABASE_URL: optionalText,
     LLM_PROVIDER: z
@@ -60,7 +65,7 @@ export function parseConfig(env: Env) {
   }
   const values = result.data;
   return {
-    houseRulesUrls: values.HOUSE_RULES_URLS,
+    buildings: values.HOUSE_RULES_URLS,
     opsToken: values.OPS_TOKEN,
     databaseUrl: values.DATABASE_URL,
     llm: {

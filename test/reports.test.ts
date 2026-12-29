@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Db } from "../src/db/client.ts";
 import { getQuiz, type StoredQuestion } from "../src/db/repo.ts";
-import { BROKEN_URL, buildTestApp, HARBOR_URL, OPS, PINE_URL } from "./helpers/app.ts";
+import { BROKEN, buildTestApp, HARBOR, OPS, PINE } from "./helpers/app.ts";
 import { openTestDb, rulesFrom } from "./helpers/db.ts";
 import { pineCourt } from "./helpers/house-rules.ts";
 
@@ -14,15 +14,15 @@ let otherQuizId: string;
 /** The 7 questions that every guest of the quiz sees, with their correct answers. */
 let shown: StoredQuestion[];
 
-const mostMissed = (sourceUrl: string, query = "") => get(`/reports/most-missed?sourceUrl=${sourceUrl}${query}`);
-const guestReport = (code: string, sourceUrl = PINE_URL) =>
-  get(`/reports/guests?reservationCode=${code}&sourceUrl=${sourceUrl}`);
+const mostMissed = (building: string, query = "") => get(`/reports/most-missed?building=${building}${query}`);
+const guestReport = (code: string, building = PINE) =>
+  get(`/reports/guests?reservationCode=${code}&building=${building}`);
 const get = async (url: string) => {
   const response = await app.inject({ url, headers: OPS });
   return { status: response.statusCode, body: response.json() };
 };
-const createQuiz = async (sourceUrl: string): Promise<string> =>
-  (await app.inject({ method: "POST", url: "/quizzes", headers: OPS, body: { sourceUrl } })).json().quizId;
+const createQuiz = async (building: string): Promise<string> =>
+  (await app.inject({ method: "POST", url: "/quizzes", headers: OPS, body: { building } })).json().quizId;
 
 /** Takes a quiz and misses the questions in these places. "half" marks only one of two correct options. */
 async function takeQuiz(
@@ -49,8 +49,8 @@ const multiPlace = () => shown.findIndex((question) => question.kind === "multi"
 beforeAll(async () => {
   db = await openTestDb();
   app = buildTestApp(db);
-  quizId = await createQuiz(PINE_URL);
-  otherQuizId = await createQuiz(HARBOR_URL);
+  quizId = await createQuiz(PINE);
+  otherQuizId = await createQuiz(HARBOR);
 
   // Six submitted attempts: 3 guests miss the last question, and 5 get half of the points in the multi one.
   shown = await takeQuiz({ reservationCode: "PC-1", lastName: "Gómez" });
@@ -69,10 +69,10 @@ afterAll(async () => {
 
 describe("GET /reports/most-missed", () => {
   it("sorts the questions by how much guests missed them, with half credit counting as half", async () => {
-    const { status, body } = await mostMissed(PINE_URL);
+    const { status, body } = await mostMissed(PINE);
 
     expect(status).toBe(200);
-    expect(body).toMatchObject({ quizId, sourceUrl: PINE_URL, submittedAttempts: 6 });
+    expect(body).toMatchObject({ building: { id: PINE, name: "Pine Court" }, quizId, submittedAttempts: 6 });
     expect(body.questions).toHaveLength(7);
     const last = shown[6];
     expect(body.questions[0]).toEqual({
@@ -92,7 +92,7 @@ describe("GET /reports/most-missed", () => {
   });
 
   it("keeps the order of the quiz when the rate is the same", async () => {
-    const { body } = await mostMissed(PINE_URL);
+    const { body } = await mostMissed(PINE);
     const neverMissed = shown.filter((_, index) => index !== 6 && index !== multiPlace());
     expect(body.questions.slice(2).map(({ id }: { id: string }) => id)).toEqual(
       neverMissed.toSorted((a, b) => a.position - b.position).map(({ id }) => id),
@@ -102,12 +102,12 @@ describe("GET /reports/most-missed", () => {
   it("shows the current quiz of the building, and an older one only by its id", async () => {
     const versions = [pineCourt, pineCourt.replace("3:00 PM", "2:00 PM")];
     const versionsDb = await openTestDb();
-    const fetchRules = async (url: string) => rulesFrom(versions[0] ?? "", url);
+    const fetchRules = async (url: string) => rulesFrom(versions[0] ?? "", "", url);
     const versionsApp = buildTestApp(versionsDb, { fetchRules });
     const create = async () =>
-      (await versionsApp.inject({ method: "POST", url: "/quizzes", headers: OPS, body: { sourceUrl: PINE_URL } })).json().quizId;
+      (await versionsApp.inject({ method: "POST", url: "/quizzes", headers: OPS, body: { building: PINE } })).json().quizId;
     const shownQuiz = async (query = "") =>
-      (await versionsApp.inject({ url: `/reports/most-missed?sourceUrl=${PINE_URL}${query}`, headers: OPS })).json().quizId;
+      (await versionsApp.inject({ url: `/reports/most-missed?building=${PINE}${query}`, headers: OPS })).json().quizId;
 
     const old = await create();
     versions.reverse();
@@ -127,7 +127,7 @@ describe("GET /reports/most-missed", () => {
     const empty = await openTestDb();
     const emptyApp = buildTestApp(empty);
     const created = await emptyApp.inject({ method: "POST", url: "/quizzes", headers: OPS });
-    const url = `/reports/most-missed?sourceUrl=${HARBOR_URL}&quizId=${created.json().quizId}`;
+    const url = `/reports/most-missed?building=${HARBOR}&quizId=${created.json().quizId}`;
     const response = await emptyApp.inject({ url, headers: OPS });
     expect(response.json()).toMatchObject({ submittedAttempts: 0, questions: [] });
     await emptyApp.close();
@@ -135,19 +135,19 @@ describe("GET /reports/most-missed", () => {
   });
 
   it.each([
-    ["an unknown quiz", `sourceUrl=${PINE_URL}&quizId=${UNKNOWN_ID}`, 404],
-    ["a building without a quiz", `sourceUrl=${BROKEN_URL}`, 404],
+    ["an unknown quiz", `building=${PINE}&quizId=${UNKNOWN_ID}`, 404],
+    ["a building without a quiz", `building=${BROKEN}`, 404],
     ["no building", "", 400],
     ["a quiz without its building", `quizId=${UNKNOWN_ID}`, 400],
-    ["a building that is not in the configuration", "sourceUrl=https://example.com/other.md", 400],
-    ["characters that the database does not store", "sourceUrl=%00", 400],
-    ["a malformed id", `sourceUrl=${PINE_URL}&quizId=1`, 400],
+    ["a building that is not in the configuration", "building=other", 400],
+    ["characters that the database does not store", "building=%00", 400],
+    ["a malformed id", `building=${PINE}&quizId=1`, 400],
   ])("answers %s with an error", async (_case, query, status) => {
     expect((await get(`/reports/most-missed?${query}`)).status).toBe(status);
   });
 
   it("does not show the quiz of another building", async () => {
-    expect((await mostMissed(PINE_URL, `&quizId=${otherQuizId}`)).status).toBe(404);
+    expect((await mostMissed(PINE, `&quizId=${otherQuizId}`)).status).toBe(404);
   });
 });
 
@@ -159,7 +159,7 @@ describe("GET /reports/guests", () => {
     expect(status).toBe(200);
     expect(body).toEqual({
       attemptId: expect.any(String),
-      sourceUrl: PINE_URL,
+      building: { id: PINE, name: "Pine Court" },
       reservationCode: "PC-3",
       lastName: "Lopez",
       submittedAt: expect.any(String),
@@ -194,25 +194,25 @@ describe("GET /reports/guests", () => {
     await takeQuiz({ reservationCode: "SAME-1", lastName: "Pine" });
     await takeQuiz({ quiz: otherQuizId, reservationCode: "SAME-1", lastName: "Harbor" });
 
-    expect((await guestReport("SAME-1", PINE_URL)).body).toMatchObject({ sourceUrl: PINE_URL, lastName: "Pine" });
-    expect((await guestReport("SAME-1", HARBOR_URL)).body).toMatchObject({ sourceUrl: HARBOR_URL, lastName: "Harbor" });
-    expect((await guestReport("PC-1", HARBOR_URL)).status).toBe(404);
+    expect((await guestReport("SAME-1", PINE)).body).toMatchObject({ building: { id: PINE }, lastName: "Pine" });
+    expect((await guestReport("SAME-1", HARBOR)).body).toMatchObject({ building: { id: HARBOR }, lastName: "Harbor" });
+    expect((await guestReport("PC-1", HARBOR)).status).toBe(404);
   });
 
   it.each([
-    ["an attempt that is not submitted", `reservationCode=OPEN-1&sourceUrl=${PINE_URL}`, 404],
-    ["an unknown reservation", `reservationCode=NOPE&sourceUrl=${PINE_URL}`, 404],
-    ["no code", `sourceUrl=${PINE_URL}`, 400],
-    ["a code without letters or digits", `reservationCode=--&sourceUrl=${PINE_URL}`, 400],
+    ["an attempt that is not submitted", `reservationCode=OPEN-1&building=${PINE}`, 404],
+    ["an unknown reservation", `reservationCode=NOPE&building=${PINE}`, 404],
+    ["no code", `building=${PINE}`, 400],
+    ["a code without letters or digits", `reservationCode=--&building=${PINE}`, 400],
     ["no building", "reservationCode=PC-1", 400],
-    ["a building that is not in the configuration", "reservationCode=PC-1&sourceUrl=https://example.com/other.md", 400],
+    ["a building that is not in the configuration", "reservationCode=PC-1&building=other", 400],
   ])("answers %s with an error", async (_case, query, status) => {
     expect((await get(`/reports/guests?${query}`)).status).toBe(status);
   });
 });
 
 describe("the reports", () => {
-  it.each([`/reports/most-missed?sourceUrl=${PINE_URL}`, `/reports/guests?reservationCode=PC-1&sourceUrl=${PINE_URL}`])(
+  it.each([`/reports/most-missed?building=${PINE}`, `/reports/guests?reservationCode=PC-1&building=${PINE}`])(
     "need the operations key: %s",
     async (url) => {
       expect((await app.inject(url)).statusCode).toBe(401);

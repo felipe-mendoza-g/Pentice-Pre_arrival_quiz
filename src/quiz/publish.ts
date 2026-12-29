@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Db, Queryable } from "../db/client.ts";
 import {
+  type BuildingRules,
   findQuizByContent,
   findQuizBySource,
   getQuiz,
@@ -10,7 +11,6 @@ import {
   type StoredQuestion,
 } from "../db/repo.ts";
 import type { LlmClient } from "../llm/client.ts";
-import type { FetchedRules } from "../sources/fetchRules.ts";
 import { generateBank, type TimeLimits } from "./generate.ts";
 import type { ValidQuestion } from "./validate.ts";
 
@@ -24,7 +24,7 @@ export interface PublishedQuiz {
 /** Returns the quiz of this building for these rules, or generates and stores a new one. Logs every generation. */
 export async function getQuizForRules(
   db: Db,
-  rules: FetchedRules,
+  rules: BuildingRules,
   llm: LlmClient | undefined,
   limits?: Partial<TimeLimits>,
 ): Promise<PublishedQuiz> {
@@ -45,7 +45,7 @@ export async function getQuizForRules(
  * Each building has its own quiz, so that its guests and reports do not mix with those of another building.
  * If another building has the same rules, its questions are copied instead of generated again.
  */
-async function reuseStoredBank(tx: Queryable, rules: FetchedRules): Promise<{ sourceId: string; quizId?: string }> {
+async function reuseStoredBank(tx: Queryable, rules: BuildingRules): Promise<{ sourceId: string; quizId?: string }> {
   const sourceId = await saveSource(tx, rules);
   const own = await findQuizBySource(tx, sourceId);
   if (own) return { sourceId, quizId: own };

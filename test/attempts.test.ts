@@ -80,8 +80,8 @@ describe("startAttempt", () => {
     const guest = newGuest();
     const { id } = await startAttempt(db, guest);
     const [copy, other] = [
-      await getQuizForRules(db, rulesFrom(harborLofts, "https://example.com/same-rules.md"), undefined),
-      await getQuizForRules(db, rulesFrom(pineCourt, "https://example.com/pine.md"), undefined),
+      await getQuizForRules(db, rulesFrom(harborLofts, "same-rules"), undefined),
+      await getQuizForRules(db, rulesFrom(pineCourt, "pine-court"), undefined),
     ];
     const ids = [id];
     for (const { quizId: otherQuiz } of [copy, other]) {
@@ -94,7 +94,8 @@ describe("startAttempt", () => {
     const guest = newGuest();
     const { id } = await startAttempt(db, guest);
     const before = await getAttempt(db, id);
-    const changed = await getQuizForRules(db, rulesFrom(harborLofts.replace("4:00 PM", "5:00 PM")), undefined);
+    const newRules = harborLofts.replace("4:00 PM", "5:00 PM");
+    const changed = await getQuizForRules(db, rulesFrom(newRules, "test-building", "https://example.com/new-link.md"), undefined);
     const newQuiz = { ...guest, quizId: changed.quizId ?? "" };
 
     expect(newQuiz.quizId).not.toBe(quizId);
@@ -189,9 +190,9 @@ describe("saveAnswer", () => {
 describe("rules of the attempts table", () => {
   const insert = (code: string, no: number, status: string, parent: string | null = null) =>
     db.query(
-      `insert into attempts (quiz_id, building_url, reservation_code, guest_last_name, reservation_key, attempt_no, critical_count, status,
+      `insert into attempts (quiz_id, building, reservation_code, guest_last_name, reservation_key, attempt_no, critical_count, status,
          parent_attempt_id, final_score, final_pct, passed, submitted_at)
-       values ($1, 'https://example.com/rules.md', $2, 'Diaz', $2, $3, 0, $4, $5, 4, 100, true, now()) returning id`,
+       values ($1, 'test-building', $2, 'Diaz', $2, $3, 0, $4, $5, 4, 100, true, now()) returning id`,
       [quizId, code, no, status, parent],
     ) as Promise<{ id: string }[]>;
 

@@ -2,9 +2,10 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { saveAnswer, startAttempt, submitAttempt } from "../attempts.ts";
+import type { Building } from "../building.ts";
 import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
-import { type Attempt, getAttempt, getQuiz } from "../db/repo.ts";
+import { type Attempt, type BuildingRules, getAttempt, getQuiz } from "../db/repo.ts";
 import { getGuestReport, getMostMissed } from "../db/reports.ts";
 import type { LlmClient } from "../llm/client.ts";
 import { getQuizForRules, type PublishedQuiz } from "../quiz/publish.ts";
@@ -76,18 +77,22 @@ function registerGuestRoutes(app: FastifyInstance, db: Db, passThresholdPct: num
   });
 }
 
-/** Only the configured URLs, so that nobody can make the server read other sites or spend the LLM. */
-function configuredUrl(config: Config) {
-  return z.enum(config.houseRulesUrls, "must be one of HOUSE_RULES_URLS");
+/** Turns an id into its building. Only the configured ones, so that nobody can make the server read other sites. */
+function configuredBuilding({ buildings }: Config) {
+  const message = "must be the id of a building in HOUSE_RULES_URLS";
+  return z
+    .string(message)
+    .transform((wanted) => buildings.find((building) => building.id === wanted))
+    .pipe(z.custom<Building>(Boolean, message));
 }
 
 function registerOperationsRoutes(app: FastifyInstance, { config, db, llm, fetchRules }: Services): void {
-  const quizBody = z.strictObject({ sourceUrl: configuredUrl(config).default(config.houseRulesUrls[0] ?? "") });
+  const quizBody = z.strictObject({ building: configuredBuilding(config).prefault(config.buildings[0]?.id ?? "") });
 
   // Requests for the same quiz at the same time share one generation, which also saves LLM calls.
   const inProgress = new Map<string, Promise<PublishedQuiz>>();
-  function publishOnce(rules: FetchedRules): Promise<PublishedQuiz> {
-    const key = `${rules.url} ${rules.contentHash}`;
+  function publishOnce(rules: BuildingRules): Promise<PublishedQuiz> {
+    const key = `${rules.building} ${rules.contentHash}`;
     const running = inProgress.get(key);
     if (running) return running;
     const started = getQuizForRules(db, rules, llm, { timeoutMs: config.llm.timeoutMs }).finally(() =>
@@ -98,8 +103,9 @@ function registerOperationsRoutes(app: FastifyInstance, { config, db, llm, fetch
   }
 
   app.post("/quizzes", async (request, reply) => {
-    const { sourceUrl } = quizBody.parse(request.body ?? {});
-    const { quizId, reused } = await publishOnce(await fetchRules(sourceUrl));
+    const { building } = quizBody.parse(request.body ?? {});
+    const rules = await fetchRules(building.rulesUrl);
+    const { quizId, reused } = await publishOnce({ ...rules, building: building.id });
     if (!quizId) throw new ApiError(503, "no_valid_quiz", "These rules do not give enough valid questions");
     const { generatedBy, questions } = await findQuiz(db, quizId);
     return reply.status(reused ? 200 : 201).send({ quizId, reused, generatedBy, questionCount: questions.length });
@@ -110,22 +116,22 @@ function registerOperationsRoutes(app: FastifyInstance, { config, db, llm, fetch
 
 function registerReportRoutes(app: FastifyInstance, { config, db }: Services): void {
   // Every report is about one building, because two buildings can use the same reservation code.
-  const sourceUrl = configuredUrl(config);
-  const mostMissedQuery = z.strictObject({ sourceUrl, quizId: id.optional() });
-  const guestReportQuery = z.strictObject({ sourceUrl, reservationCode });
+  const building = configuredBuilding(config);
+  const mostMissedQuery = z.strictObject({ building, quizId: id.optional() });
+  const guestReportQuery = z.strictObject({ building, reservationCode });
 
   app.get("/reports/most-missed", async (request) => {
-    const query = mostMissedQuery.parse(request.query);
-    const report = await getMostMissed(db, query.sourceUrl, query.quizId);
+    const { building, quizId } = mostMissedQuery.parse(request.query);
+    const report = await getMostMissed(db, building.id, quizId);
     if (!report) throw new ApiError(404, "not_found", "This building does not have this quiz");
-    return report;
+    return { building: { id: building.id, name: building.name }, ...report };
   });
 
   app.get("/reports/guests", async (request) => {
-    const query = guestReportQuery.parse(request.query);
-    const report = await getGuestReport(db, query.sourceUrl, query.reservationCode);
+    const { building, reservationCode } = guestReportQuery.parse(request.query);
+    const report = await getGuestReport(db, building.id, reservationCode);
     if (!report) throw new ApiError(404, "not_found", "This reservation has not submitted a quiz in this building");
-    return report;
+    return { building: { id: building.id, name: building.name }, ...report };
   });
 }
 

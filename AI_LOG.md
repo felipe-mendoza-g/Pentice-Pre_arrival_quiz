@@ -3,7 +3,7 @@
 What was asked of the AI, what was accepted, and what was changed or rejected and why.
 
 ## 10:37 - Phase 0 - Plan check before coding
-Tool: Claude Code (Opus 5.6) | Asked: read the brief, spec and decisions, and report contradictions | Accepted: critical reserve questions can fill a retake, at most 4 critical questions per bank, never use a quiz built from old rules | Changed or rejected: the AI-assisted plan claimed that a bank of 11 always gives a retake of at least 5 questions, which was false (it could be 3); the AI proposed accepting a shorter retake, and Pipe instead required at least 8 non-critical questions per bank
+Tool: Claude Code | Asked: read the brief, spec and decisions, and report contradictions | Accepted: critical reserve questions can fill a retake, at most 4 critical questions per bank, never use a quiz built from old rules | Changed or rejected: the AI-assisted plan claimed that a bank of 11 always gives a retake of at least 5 questions, which was false (it could be 3); the AI proposed accepting a shorter retake, and Pipe instead required at least 8 non-critical questions per bank
 
 ## 11:26 - Phase 0 - Config, dependencies and skills
 Tool: Claude Code | Asked: finish the project setup and install the two approved skills | Accepted: `src/config.ts` with tests written first, the Fastify and Vitest skills, Node 22.12+ in the spec | Changed or rejected: the first version accepted an LLM base URL without https and a list of rules URLs split with the wrong separator; the reviewer agent found both and they now fail at startup with a test each
@@ -34,3 +34,6 @@ Tool: Claude Code | Asked: the most missed questions and a report per guest for 
 
 ## 16:03 - Phase 8 - Real test with both buildings
 Tool: Claude Code, `openai/gpt-oss-120b` | Asked: run both buildings from their public URLs without changing the code, and save an example | Accepted: one server built each quiz in about 4 seconds and completed one of them without the LLM after a rate limit error; the scores were recalculated by hand | Changed or rejected: the first version of the example named one weak question, and a reviewer agent that read all 23 against the rules found more, one of them critical. The run was kept with its flaws explained. Pipe extended the rule of one question per sentence to the LLM, after 2 of 10 real banks had a question that showed the answer of another
+
+## 16:35 - Before phase 9 - Fixed id per building
+Tool: Claude Code | Asked: identify each building by a fixed id in the configuration instead of by its URL | Accepted: Pipe's proposal, with the name of the reports taken from the id; tried on the real server with a new link and with new rules | Changed or rejected: the design by the AI used the URL as the identity of a building, so publishing the rules at a new link would have created another building and lost its reservations and reports; Pipe saw it. A reviewer agent changed the code in 18 ways and the tests missed 3 of them, so two tests were made stricter

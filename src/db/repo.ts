@@ -6,6 +6,10 @@ import type { QuestionKind } from "../scoring.ts";
 import type { FetchedRules } from "../sources/fetchRules.ts";
 import type { Queryable } from "./client.ts";
 
+export interface BuildingRules extends FetchedRules {
+  building: string;
+}
+
 export interface StoredOption {
   id: string;
   text: string;
@@ -26,6 +30,7 @@ export interface StoredQuestion {
 
 export interface StoredQuiz {
   id: string;
+  building: string;
   sourceUrl: string;
   model: string | null;
   promptVersion: string;
@@ -83,11 +88,11 @@ export async function findQuizByContent(db: Queryable, contentHash: string): Pro
 }
 
 /** Until the transaction ends, another one with the same building and rules waits here. */
-export async function saveSource(db: Queryable, rules: FetchedRules): Promise<string> {
+export async function saveSource(db: Queryable, rules: BuildingRules): Promise<string> {
   const rows = await db.query<{ id: string }>(
-    `insert into sources (url, content_hash, raw_markdown) values ($1, $2, $3)
-     on conflict (url, content_hash) do update set fetched_at = now() returning id`,
-    [rules.url, rules.contentHash, rules.markdown],
+    `insert into sources (building, url, content_hash, raw_markdown) values ($1, $2, $3, $4)
+     on conflict (building, content_hash) do update set url = excluded.url, fetched_at = now() returning id`,
+    [rules.building, rules.url, rules.contentHash, rules.markdown],
   );
   return firstId(rows);
 }
@@ -166,7 +171,7 @@ const QUESTION_COLUMNS = `
 /** Full quiz with its correct answers: only for operations. */
 export async function getQuiz(db: Queryable, quizId: string): Promise<StoredQuiz | undefined> {
   const rows = await db.query<Omit<StoredQuiz, "questions">>(
-    `select q.id, s.url as "sourceUrl", q.model, q.prompt_version as "promptVersion",
+    `select q.id, s.building, s.url as "sourceUrl", q.model, q.prompt_version as "promptVersion",
        q.generated_by as "generatedBy", q.created_at as "createdAt"
      from quizzes q join sources s on s.id = q.source_id where q.id = $1`,
     [quizId],
@@ -183,13 +188,13 @@ export async function getQuiz(db: Queryable, quizId: string): Promise<StoredQuiz
 
 export async function findLatestAttempt(
   db: Queryable,
-  buildingUrl: string,
+  building: string,
   reservationCode: string,
 ): Promise<{ id: string; status: AttemptStatus } | undefined> {
   const rows = await db.query<{ id: string; status: AttemptStatus }>(
     `select id, status from attempts
-     where building_url = $1 and reservation_key = $2 order by attempt_no desc limit 1`,
-    [buildingUrl, reservationKey(reservationCode)],
+     where building = $1 and reservation_key = $2 order by attempt_no desc limit 1`,
+    [building, reservationKey(reservationCode)],
   );
   return rows[0];
 }
@@ -197,16 +202,16 @@ export async function findLatestAttempt(
 /** Returns undefined when another request has just created the attempt of this reservation. */
 export async function insertAttempt(
   tx: Queryable,
-  buildingUrl: string,
+  building: string,
   guest: Guest,
   criticalCount: number,
 ): Promise<string | undefined> {
   const rows = await tx.query<{ id: string }>(
-    `insert into attempts (quiz_id, building_url, reservation_code, guest_last_name, reservation_key, critical_count)
+    `insert into attempts (quiz_id, building, reservation_code, guest_last_name, reservation_key, critical_count)
      values ($1, $2, $3, $4, $5, $6) on conflict do nothing returning id`,
     [
       guest.quizId,
-      buildingUrl,
+      building,
       guest.reservationCode,
       guest.lastName,
       reservationKey(guest.reservationCode),

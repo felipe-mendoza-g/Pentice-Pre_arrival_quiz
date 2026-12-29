@@ -88,8 +88,9 @@ A Node/TypeScript service that:
 
 ```sql
 -- sources: exact copy of the Markdown used
-sources(id uuid pk, url text, content_hash text, raw_markdown text, fetched_at timestamptz,
-        unique(url, content_hash))
+sources(id uuid pk, building text, url text, content_hash text, raw_markdown text, fetched_at timestamptz,
+        unique(building, content_hash))
+-- building: the id in HOUSE_RULES_URLS; url: where these rules were last read (decided by Pipe, Dec 29)
 
 -- quizzes: a frozen version of the questions for one content
 quizzes(id uuid pk, source_id uuid fk, strategy text, model text, prompt_version text,
@@ -105,16 +106,16 @@ options(id uuid pk, question_id uuid fk, position int check between 1 and 4, tex
         is_correct boolean, unique(question_id, position))
 
 -- attempts: one time a guest answers a quiz
-attempts(id uuid pk, quiz_id uuid fk, building_url text, reservation_code text, guest_last_name text, reservation_key text, attempt_no int, parent_attempt_id uuid null,
+attempts(id uuid pk, quiz_id uuid fk, building text, reservation_code text, guest_last_name text, reservation_key text, attempt_no int, parent_attempt_id uuid null,
          status text check in ('in_progress','submitted'), final_score double precision null,
          final_pct double precision null, passed boolean null, started_at timestamptz, submitted_at timestamptz null)
 -- reservation_key: only the letters and digits of the code, in capitals and without accents. It identifies the
--- reservation inside a building (building_url, the URL of its rules): two buildings can share a code. The last name
+-- reservation inside a building (its id in the configuration): two buildings can share a code. The last name
 -- is stored for the front desk and is not part of the key (decided by Pipe, Dec 29)
 -- only one open attempt per building and reservation (reload = same attempt)
-unique index on attempts(building_url, reservation_key) where status = 'in_progress'
+unique index on attempts(building, reservation_key) where status = 'in_progress'
 -- only one first attempt per building and reservation, also after submitting it or when the rules change
-unique index on attempts(building_url, reservation_key, attempt_no)
+unique index on attempts(building, reservation_key, attempt_no)
 -- a submitted attempt always has submitted_at, final_score, final_pct and passed (check)
 -- only one retake per attempt
 unique index on attempts(parent_attempt_id) where parent_attempt_id is not null
@@ -188,7 +189,7 @@ Required test vectors (`test/scoring.test.ts`):
 
 1. `fetchRules(url)`: https only, 10 s timeout, 200 KB maximum, text. Redirects are not
    followed. Compute the `sha256` of the content, ignoring blank space at the end. If a published quiz already
-   exists for that URL and hash, return it. If another building has a quiz with the same hash, its questions are
+   exists for that building and hash, return it. If another building has a quiz with the same hash, its questions are
    copied to a new quiz for this building. The LLM is not called in either case (decided by Pipe, Dec 29).
 2. Split the Markdown by `##` headings: a list of `{section, text}`.
 3. Call the LLM (7.2) with a 20 s timeout (`AbortController`). One retry on timeout or 5xx.
@@ -238,7 +239,7 @@ Schema:
 "correct" holds 0-based indexes into "options".
 ```
 
-Prompt version: `quiz-v3`. Parameters: `response_format: {type: "json_object"}` when the provider supports it,
+Prompt version: `quiz-v3`. Parameters: `response_format: {type: "json_object"}` always,
 `temperature: 0.3`, `reasoning_effort` from `LLM_REASONING_EFFORT` when it is set. Store `prompt_version` in the quiz.
 
 In the extra rounds the prompt asks only for the critical questions still missing (or for none), and only for the
@@ -294,17 +295,17 @@ The deterministic generator is part of the core (decided by Pipe, Dec 28): witho
 
 | Method and route | What it does | Errors |
 | --- | --- | --- |
-| `GET /health` | Status and DB mode (supabase or pglite) | |
-| `POST /quizzes` `{sourceUrl?}` (operations key) | Fetches rules (only URLs from `HOUSE_RULES_URLS`; the first one by default), returns the existing quiz for the hash or generates one | 400 invalid URL, 502 could not fetch, 503 no valid quiz |
+| `GET /health` | Status and DB mode (postgres or pglite) | |
+| `POST /quizzes` `{building?}` (operations key) | Fetches the rules of a building (an id from `HOUSE_RULES_URLS`; the first one by default), returns the existing quiz for the hash or generates one | 400 unknown building, 502 could not fetch, 503 no valid quiz |
 | `GET /quizzes/:id` (operations key) | Operations view: questions, options, correct answers, quotes, `generated_by` | 404 |
 | `POST /attempts` `{quizId, reservationCode, lastName}` | Creates an attempt or returns the open one of this reservation in the building (reload), also if the rules changed after it started | 404 quiz |
-|  | If that reservation already submitted an attempt in that building, responds 409 with the id of the submitted attempt and whether a retake is still available (does not create another first attempt) | |
+|  | If that reservation already submitted an attempt in that building, responds 409 with the id of the submitted attempt (does not create another first attempt) | |
 | `GET /attempts/:id` | The rule to pass (`passRule`), the attempt questions with their critical mark and without correct answers or quotes, saved answers, status (decided by Pipe, Dec 29) | 404 |
 | `PUT /attempts/:id/answers/:questionId` `{optionIds}` | Saves or replaces the answer | 409 submitted, 422 option from another question or more marks than `max_selections` |
 | `POST /attempts/:id/submit` | Requires all questions answered (otherwise 422). Grades, freezes and returns score, passed and per-question detail with the correct quote (only here, never before submitting). Repeating returns the same | 404, 422 |
 | `POST /attempts/:id/retake` | New attempt: repeats the missed questions and fills up to 7 from the reserve, non-critical first (section 6); weights by position | 409 if not submitted, if there are no missed questions or if there was already a retake |
-| `GET /reports/most-missed?sourceUrl=&quizId=` | For one building (`sourceUrl`, required): questions sorted by miss rate, with times shown, misses, fully right, rate and quoted rule. Only submitted attempts count. It shows the quiz of the rules that the building has now; an older one with its `quizId` | 400 no building, or not in `HOUSE_RULES_URLS`; 404 the building does not have that quiz |
-| `GET /reports/guests?sourceUrl=&reservationCode=` | For the front desk of one building (required): last submitted attempt, last name, passed or not, missed rules | 400 no building or code; 404 nothing submitted |
+| `GET /reports/most-missed?building=&quizId=` | For one building (its id, required; the response has its id and name): questions sorted by miss rate, with times shown, misses, fully right, rate and quoted rule. Only submitted attempts count. It shows the quiz of the rules that the building has now; an older one with its `quizId` | 400 no building, or not in `HOUSE_RULES_URLS`; 404 the building does not have that quiz |
+| `GET /reports/guests?building=&reservationCode=` | For the front desk of one building (required; the response has its id and name): last submitted attempt, last name, passed or not, missed rules | 400 no building or code; 404 nothing submitted |
 
 An id that is not a UUID gets a 400 on every route, and 404 means that the id is valid but nothing has it (decided by
 Pipe, Dec 29). Every error has the shape `{ "error": "code", "message": "..." }`; the 409 of `POST /attempts` also has
@@ -336,6 +337,7 @@ examples in curl in `HOW TO RUN`.
 ```
 pre-arrival-quiz/
   src/
+    building.ts            reads the id, name and rules URL of a building from the configuration
     config.ts              reads and validates .env (fails at startup if something essential is missing)
     server.ts              starts the API
     app.ts                 builds the API and turns every error into a safe answer
@@ -415,7 +417,8 @@ PORT=3000
 (`typecheck` + `test`).
 
 Publishing the rules: copy the two .md files as they are to `data/` and use their GitHub raw URLs
-(`raw.githubusercontent.com/...`) in `HOUSE_RULES_URLS` (comma separated). Pipe does this when creating the repo.
+(`raw.githubusercontent.com/...`) in `HOUSE_RULES_URLS`, each one with the id of its building:
+`harbor-lofts=https://...,pine-court=https://...`. Pipe does this when creating the repo.
 
 ## 11. Phases and work order
 
@@ -438,7 +441,7 @@ abruptly, and the submission goes out no later than 3:00 p.m.
 Whatever is not reached stays in NOT BUILT with its plan.
 
 NOT BUILT (written plan, not code; extras move to built only if time is left): the extras not reached, Langfuse or other external observability, second
-generation strategy (by risk or by past errors), authentication and multi-building,
+generation strategy (by risk or by past errors), authentication,
 rate limiting, deployment, i18n.
 
 ## 12. Claude Code work harness
@@ -545,7 +548,7 @@ Done on the night of Dec 28 (supporting and adversarial agents). Pipe decided th
   quote only appear in the `submit` response, and only for that attempt.
 - IDs as random UUIDs; there are no attempt listings without a key.
 - Header `x-ops-token` with `OPS_TOKEN` on `POST /quizzes`, `GET /quizzes/:id` and `/reports/*`. Without it: 401.
-- `sourceUrl` can only be one of `HOUSE_RULES_URLS` (prevents fetching outside URLs and spending the LLM).
+- `building` can only be an id of `HOUSE_RULES_URLS` (prevents fetching outside URLs and spending the LLM).
 - Every body and parameter is validated with Zod; errors do not return internal stack traces.
 - Minimal personal data: reservation code and last name.
 - NOT BUILT: HTTPS (depends on deployment), real guest authentication, request rate limiting.

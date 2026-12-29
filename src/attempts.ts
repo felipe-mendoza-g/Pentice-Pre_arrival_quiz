@@ -39,13 +39,13 @@ const MAX_SCORE = 4;
 export async function startAttempt(db: Db, guest: Guest): Promise<{ id: string; status: AttemptStatus }> {
   return db.tx(async (tx) => {
     const quiz = (await getQuiz(tx, guest.quizId)) ?? notFound();
-    const existing = await findLatestAttempt(tx, quiz.sourceUrl, guest.reservationCode);
+    const existing = await findLatestAttempt(tx, quiz.building, guest.reservationCode);
     if (existing) return existing;
 
     const questions = drawFirstAttempt(quiz.questions);
     const criticalCount = questions.filter((question) => question.isCritical).length;
-    const id = await insertAttempt(tx, quiz.sourceUrl, guest, criticalCount);
-    if (!id) return (await findLatestAttempt(tx, quiz.sourceUrl, guest.reservationCode)) ?? notFound();
+    const id = await insertAttempt(tx, quiz.building, guest, criticalCount);
+    if (!id) return (await findLatestAttempt(tx, quiz.building, guest.reservationCode)) ?? notFound();
     const frozen = questions.map((question, index) => ({
       id: question.id,
       position: index + 1,

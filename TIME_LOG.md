@@ -13,3 +13,5 @@ Bogota time. Planning on Dec 28 is not included in this table.
 | 6. API and security | 2026-12-29 | 14:57 | 15:16 | Includes the wait for Pipe's ok |
 | 7. Reports | 2026-12-29 | 15:16 | 15:43 | Includes the wait for Pipe's ok and the change to one attempt per building |
 | 8. Real test | 2026-12-29 | 15:43 | 16:03 | Includes the wait for Pipe's ok |
+| Fixed id per building | 2026-12-29 | 16:27 | 16:35 | Proposed by Pipe before phase 9; the README draft started in parallel |
+| 9. README | 2026-12-29 | 16:35 | | |

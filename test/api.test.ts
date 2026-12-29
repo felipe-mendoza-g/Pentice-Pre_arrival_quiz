@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Db } from "../src/db/client.ts";
 import { getQuiz } from "../src/db/repo.ts";
 import { createLlmClient, type LlmClient, LlmError } from "../src/llm/client.ts";
-import { BROKEN_URL, buildTestApp, HARBOR_URL, OPS, PINE_URL, SHORT_URL } from "./helpers/app.ts";
+import { BROKEN, buildTestApp, HARBOR, OPS, PINE, SHORT } from "./helpers/app.ts";
 import { openTestDb, rulesFrom } from "./helpers/db.ts";
 import { pineCourt } from "./helpers/house-rules.ts";
 
@@ -22,7 +22,7 @@ let quizId: string;
 beforeAll(async () => {
   db = await openTestDb();
   app = buildTestApp(db);
-  // Without a body, the first configured URL is used.
+  // Without a body, the first configured building is used.
   quizId = (await app.inject({ method: "POST", url: "/quizzes", headers: OPS })).json().quizId;
 });
 afterAll(async () => {
@@ -56,17 +56,18 @@ describe("operations key", () => {
 });
 
 describe("POST /quizzes", () => {
-  it("uses the first configured URL by default", async () => {
+  it("uses the first configured building by default", async () => {
     const quiz = await app.inject({ url: `/quizzes/${quizId}`, headers: OPS });
-    expect(quiz.json()).toMatchObject({ id: quizId, sourceUrl: HARBOR_URL, generatedBy: "llm" });
+    expect(quiz.json()).toMatchObject({ id: quizId, building: HARBOR, sourceUrl: "https://example.com/harbor-lofts.md", generatedBy: "llm" });
     expect(quiz.json().questions[0]).toMatchObject({ quote: expect.any(String), options: expect.any(Array) });
   });
 
   it.each([
-    ["a URL that is not in the configuration", { sourceUrl: "https://evil.example.com/rules.md" }, 400, "invalid_request"],
-    ["a wrong field name", { source: HARBOR_URL }, 400, "invalid_request"],
-    ["rules that cannot be fetched", { sourceUrl: BROKEN_URL }, 502, "rules_unavailable"],
-    ["rules that are too short for a quiz", { sourceUrl: SHORT_URL }, 503, "no_valid_quiz"],
+    ["a building that is not in the configuration", { building: "other" }, 400, "invalid_request"],
+    ["a URL in place of a building", { building: "https://evil.example.com/rules.md" }, 400, "invalid_request"],
+    ["a wrong field name", { sourceUrl: HARBOR }, 400, "invalid_request"],
+    ["rules that cannot be fetched", { building: BROKEN }, 502, "rules_unavailable"],
+    ["rules that are too short for a quiz", { building: SHORT }, 503, "no_valid_quiz"],
   ])("rejects %s", async (_case, body, status, error) => {
     const response = await app.inject({ method: "POST", url: "/quizzes", headers: OPS, body });
     expect([response.statusCode, response.json().error]).toEqual([status, error]);
@@ -86,7 +87,7 @@ describe("simultaneous POST /quizzes", () => {
       },
     };
     const twoRequestsApp = buildTestApp(db, { llm });
-    const post = () => twoRequestsApp.inject({ method: "POST", url: "/quizzes", headers: OPS, body: { sourceUrl: PINE_URL } });
+    const post = () => twoRequestsApp.inject({ method: "POST", url: "/quizzes", headers: OPS, body: { building: PINE } });
     const [first, second] = await Promise.all([post(), post()]);
 
     expect(calls).toBe(1);
@@ -94,19 +95,19 @@ describe("simultaneous POST /quizzes", () => {
     expect(second.json().quizId).toBe(first.json().quizId);
   });
 
-  it("give each building its own quiz when both have the same rules", async () => {
+  it("give each building its own quiz when both read the same rules from the same link", async () => {
     const sameRulesDb = await openTestDb();
-    const sameRules = async (url: string) => rulesFrom(pineCourt, url);
+    const sameRules = async () => rulesFrom(pineCourt, "", "https://example.com/shared.md");
     const sameRulesApp = buildTestApp(sameRulesDb, { fetchRules: sameRules });
-    const urls = [HARBOR_URL, PINE_URL];
+    const buildings = [HARBOR, PINE];
     const created = await Promise.all(
-      urls.map((sourceUrl) => sameRulesApp.inject({ method: "POST", url: "/quizzes", headers: OPS, body: { sourceUrl } })),
+      buildings.map((building) => sameRulesApp.inject({ method: "POST", url: "/quizzes", headers: OPS, body: { building } })),
     );
 
     expect(created[0]?.json().quizId).not.toBe(created[1]?.json().quizId);
-    for (const [index, url] of urls.entries()) {
-      const report = await sameRulesApp.inject({ url: `/reports/most-missed?sourceUrl=${url}`, headers: OPS });
-      expect(report.json()).toMatchObject({ sourceUrl: url, quizId: created[index]?.json().quizId });
+    for (const [index, building] of buildings.entries()) {
+      const report = await sameRulesApp.inject({ url: `/reports/most-missed?building=${building}`, headers: OPS });
+      expect(report.json()).toMatchObject({ building: { id: building }, quizId: created[index]?.json().quizId });
     }
     await sameRulesApp.close();
     await sameRulesDb.close();

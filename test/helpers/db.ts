@@ -9,8 +9,8 @@ export async function openTestDb(): Promise<Db> {
   return db;
 }
 
-export function rulesFrom(markdown: string, url = "https://example.com/rules.md") {
-  return { url, markdown, contentHash: createHash("sha256").update(markdown.trimEnd()).digest("hex") };
+export function rulesFrom(markdown: string, building = "test-building", url = `https://example.com/${building}.md`) {
+  return { building, url, markdown, contentHash: createHash("sha256").update(markdown.trimEnd()).digest("hex") };
 }
 
 /** Counts its calls, to check that a stored quiz does not use the LLM. */

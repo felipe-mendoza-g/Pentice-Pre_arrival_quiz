@@ -3,11 +3,13 @@
 -- Exact copy of the rules used.
 create table if not exists sources (
   id uuid primary key default gen_random_uuid(),
+  -- The id of the building in the configuration. The URL is only where these rules were last read.
+  building text not null,
   url text not null,
   content_hash text not null,
   raw_markdown text not null,
   fetched_at timestamptz not null default now(),
-  unique (url, content_hash)
+  unique (building, content_hash)
 );
 create index if not exists sources_by_hash on sources (content_hash);
 
@@ -49,8 +51,8 @@ create table if not exists options (
 create table if not exists attempts (
   id uuid primary key default gen_random_uuid(),
   quiz_id uuid not null references quizzes (id),
-  -- The URL of the building's rules. It stays the same when the rules change, and the quiz does not.
-  building_url text not null,
+  -- It stays the same when the rules change, and the quiz does not.
+  building text not null,
   reservation_code text not null,
   guest_last_name text not null,
   -- Only the letters and digits of the code. With the building, it identifies the reservation.
@@ -71,10 +73,10 @@ create table if not exists attempts (
 );
 -- One open attempt per building and reservation: a reload returns to the same one.
 create unique index if not exists one_open_attempt
-  on attempts (building_url, reservation_key) where status = 'in_progress';
+  on attempts (building, reservation_key) where status = 'in_progress';
 -- One first attempt per building and reservation, also after submitting it or when the rules change.
 create unique index if not exists one_attempt_per_number
-  on attempts (building_url, reservation_key, attempt_no);
+  on attempts (building, reservation_key, attempt_no);
 create unique index if not exists one_retake
   on attempts (parent_attempt_id) where parent_attempt_id is not null;
 

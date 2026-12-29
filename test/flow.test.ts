@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Db } from "../src/db/client.ts";
-import { buildTestApp, OPS, PINE_URL } from "./helpers/app.ts";
+import { buildTestApp, OPS, PINE } from "./helpers/app.ts";
 import { openTestDb } from "./helpers/db.ts";
 
 let db: Db;
@@ -29,11 +29,11 @@ interface OpsQuestion {
 describe("a guest takes the quiz of Pine Court", () => {
   it("goes from the rules to a stored result", async () => {
     // Operations creates the quiz.
-    const created = await app.inject({ method: "POST", url: "/quizzes", headers: OPS, body: { sourceUrl: PINE_URL } });
+    const created = await app.inject({ method: "POST", url: "/quizzes", headers: OPS, body: { building: PINE } });
     expect(created.statusCode).toBe(201);
     const { quizId } = created.json();
     expect(created.json()).toEqual({ quizId, reused: false, generatedBy: "llm", questionCount: 12 });
-    const again = await app.inject({ method: "POST", url: "/quizzes", headers: OPS, body: { sourceUrl: PINE_URL } });
+    const again = await app.inject({ method: "POST", url: "/quizzes", headers: OPS, body: { building: PINE } });
     expect([again.statusCode, again.json().quizId, again.json().reused]).toEqual([200, quizId, true]);
 
     // The guest starts and sees 7 questions.

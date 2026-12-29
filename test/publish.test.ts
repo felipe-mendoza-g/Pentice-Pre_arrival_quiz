@@ -73,29 +73,25 @@ describe("getQuizForRules", () => {
     const { llm, calls } = countingLlm(harborAnswer);
     const first = await getQuizForRules(db, rulesFrom(harborLofts), llm);
     const runs = await count("generation_runs");
-    const url = "https://example.com/copy.md";
-    const second = await getQuizForRules(db, rulesFrom(harborLofts, url), llm);
+    const second = await getQuizForRules(db, rulesFrom(harborLofts, "copy"), llm);
 
     expect(second.reused).toBe(true);
     expect(second.quizId).not.toBe(first.quizId);
     const [original, copy] = [await getQuiz(db, first.quizId ?? ""), await getQuiz(db, second.quizId ?? "")];
-    expect(copy).toMatchObject({ sourceUrl: url, generatedBy: original?.generatedBy, model: original?.model });
+    expect(copy).toMatchObject({ building: "copy", generatedBy: original?.generatedBy, model: original?.model });
     expect(copy?.questions.map(withoutIds)).toEqual(original?.questions.map(withoutIds));
     expect(calls()).toBe(0);
     expect(await count("generation_runs")).toBe(runs);
   });
 
-  it("records that a URL has these rules now, also when the quiz is reused", async () => {
-    const url = "https://example.com/again.md";
-    await getQuizForRules(db, rulesFrom(harborLofts, url), undefined);
-    const fetchedAt = async () =>
-      (await db.query<{ at: Date }>("select fetched_at as at from sources where url = $1", [url]))[0]?.at.getTime() ?? 0;
-    const first = await fetchedAt();
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    await getQuizForRules(db, rulesFrom(harborLofts, url), undefined);
+  it("keeps the quiz when the same rules move to another link, and records the new link", async () => {
+    const { llm, calls } = countingLlm(harborAnswer);
+    const old = await getQuizForRules(db, rulesFrom(harborLofts, "moved"), llm);
+    const newUrl = "https://example.com/new-link.md";
 
-    expect(first).toBeGreaterThan(0);
-    expect(await fetchedAt()).toBeGreaterThan(first);
+    expect(await getQuizForRules(db, rulesFrom(harborLofts, "moved", newUrl), llm)).toEqual({ quizId: old.quizId, reused: true });
+    expect(calls()).toBe(0);
+    expect(await getQuiz(db, old.quizId ?? "")).toMatchObject({ building: "moved", sourceUrl: newUrl });
   });
 
   it("does not lose the bank when a rejected question has characters that Postgres does not accept", async () => {

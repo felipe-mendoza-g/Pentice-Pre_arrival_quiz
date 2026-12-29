@@ -6,7 +6,7 @@ import { CONFIG_KEYS, parseConfig } from "../src/config.ts";
 const RULES_URL = "https://example.com/house-rules.md";
 
 const minimalEnv = {
-  HOUSE_RULES_URLS: RULES_URL,
+  HOUSE_RULES_URLS: `harbor-lofts=${RULES_URL}`,
   OPS_TOKEN: "local-ops-token",
 };
 
@@ -17,9 +17,9 @@ const llmEnv = {
 };
 
 describe("parseConfig", () => {
-  it("starts with only the rules URLs and the operations token", () => {
+  it("starts with only the buildings and the operations token", () => {
     expect(parseConfig(minimalEnv)).toEqual({
-      houseRulesUrls: [RULES_URL],
+      buildings: [{ id: "harbor-lofts", name: "Harbor Lofts", rulesUrl: RULES_URL }],
       opsToken: "local-ops-token",
       databaseUrl: undefined,
       llm: {
@@ -41,10 +41,25 @@ describe("parseConfig", () => {
     expect(config.port).toBe(3000);
   });
 
-  it("reads several rules URLs separated by commas", () => {
-    const second = "https://example.com/other.md";
-    const config = parseConfig({ ...minimalEnv, HOUSE_RULES_URLS: ` ${RULES_URL} , ${second},` });
-    expect(config.houseRulesUrls).toEqual([RULES_URL, second]);
+  it("reads several buildings separated by commas, with the name taken from the id", () => {
+    const second = "https://example.com/other.md?version=2";
+    const list = ` harbor-lofts = ${RULES_URL} , tower-7=${second},`;
+    expect(parseConfig({ ...minimalEnv, HOUSE_RULES_URLS: list }).buildings).toEqual([
+      { id: "harbor-lofts", name: "Harbor Lofts", rulesUrl: RULES_URL },
+      { id: "tower-7", name: "Tower 7", rulesUrl: second },
+    ]);
+  });
+
+  it.each([
+    ["a URL without an id", RULES_URL],
+    ["an empty id", `=${RULES_URL}`],
+    ["an id with capital letters", `Harbor=${RULES_URL}`],
+    ["an id with spaces", `harbor lofts=${RULES_URL}`],
+    ["an id that ends with a dash", `harbor-=${RULES_URL}`],
+    ["an id without a URL", "harbor-lofts="],
+    ["a repeated id", `a=${RULES_URL},a=https://example.com/other.md`],
+  ])("does not start with %s", (_case, list) => {
+    expect(() => parseConfig({ ...minimalEnv, HOUSE_RULES_URLS: list })).toThrow("HOUSE_RULES_URLS must");
   });
 
   it("reads the LLM settings and the numbers", () => {
@@ -69,10 +84,10 @@ describe("parseConfig", () => {
   it.each([
     ["HOUSE_RULES_URLS", { HOUSE_RULES_URLS: "" }],
     ["HOUSE_RULES_URLS", { HOUSE_RULES_URLS: " , " }],
-    ["HOUSE_RULES_URLS", { HOUSE_RULES_URLS: "http://example.com/rules.md" }],
-    ["HOUSE_RULES_URLS", { HOUSE_RULES_URLS: `${RULES_URL},not-a-url` }],
-    ["HOUSE_RULES_URLS", { HOUSE_RULES_URLS: `${RULES_URL} https://example.com/other.md` }],
-    ["HOUSE_RULES_URLS", { HOUSE_RULES_URLS: `${RULES_URL};https://example.com/other.md` }],
+    ["HOUSE_RULES_URLS", { HOUSE_RULES_URLS: "a=http://example.com/rules.md" }],
+    ["HOUSE_RULES_URLS", { HOUSE_RULES_URLS: `a=${RULES_URL},b=not-a-url` }],
+    ["HOUSE_RULES_URLS", { HOUSE_RULES_URLS: `a=${RULES_URL} b=https://example.com/other.md` }],
+    ["HOUSE_RULES_URLS", { HOUSE_RULES_URLS: `a=${RULES_URL};b=https://example.com/other.md` }],
     ["OPS_TOKEN", { OPS_TOKEN: "" }],
     ["LLM_PROVIDER", { LLM_PROVIDER: "other" }],
     ["LLM_REASONING_EFFORT", { LLM_REASONING_EFFORT: "tiny" }],

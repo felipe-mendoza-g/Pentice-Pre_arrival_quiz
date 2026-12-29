@@ -23,8 +23,10 @@ describe.skipIf(!url)("with a real Postgres", () => {
   afterAll(() => db.close());
 
   it("stores one quiz per building when 8 requests for 2 buildings generate the same rules at once", async () => {
-    const urls = [`https://example.com/${run}-a.md`, `https://example.com/${run}-b.md`];
-    const requests = [...urls, ...urls, ...urls, ...urls].map((url) => getQuizForRules(db, rulesFrom(rules, url), undefined));
+    const buildings = [`${run}-a`, `${run}-b`];
+    const requests = [...buildings, ...buildings, ...buildings, ...buildings].map((building) =>
+      getQuizForRules(db, rulesFrom(rules, building), undefined),
+    );
     const ids = (await Promise.all(requests)).map((result) => result.quizId);
     expect(new Set(ids).size).toBe(2);
     expect(ids.map((id) => ids.indexOf(id))).toEqual([0, 1, 0, 1, 0, 1, 0, 1]);
