@@ -91,7 +91,7 @@ export async function submitAttempt(db: Db, attemptId: string, passThresholdPct:
 function checkMarks({ options, maxSelections }: StoredQuestion, optionIds: readonly string[]): void {
   const allowed = new Set(options.map((option) => option.id));
   if (optionIds.length < 1 || optionIds.length > maxSelections) {
-    throw new AttemptError("invalid_answer", `This question needs 1 to ${maxSelections} marked options`);
+    throw new AttemptError("invalid_answer", `This question needs ${maxSelections === 1 ? "1 marked option" : "1 or 2 marked options"}`);
   }
   if (new Set(optionIds).size < optionIds.length || !optionIds.every((id) => allowed.has(id))) {
     throw new AttemptError("invalid_answer", "Mark different options of this question");

@@ -1,0 +1,130 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { z } from "zod";
+import { saveAnswer, startAttempt, submitAttempt } from "../attempts.ts";
+import type { Config } from "../config.ts";
+import type { Db } from "../db/client.ts";
+import { type Attempt, getAttempt, getQuiz } from "../db/repo.ts";
+import type { LlmClient } from "../llm/client.ts";
+import { getQuizForRules, type PublishedQuiz } from "../quiz/publish.ts";
+import { reservationKey } from "../reservation.ts";
+import type { FetchedRules } from "../sources/fetchRules.ts";
+import { ApiError } from "./errors.ts";
+import { toGuestView, toResultView } from "./views.ts";
+
+export interface Services {
+  config: Config;
+  db: Db;
+  llm: LlmClient | undefined;
+  fetchRules: (url: string) => Promise<FetchedRules>;
+}
+
+const id = z.uuid().toLowerCase();
+const idParams = z.object({ id });
+const answerParams = z.object({ id, questionId: id });
+const answerBody = z.strictObject({ optionIds: z.array(id) });
+
+const shortText = z
+  .string()
+  .trim()
+  .min(1, "must not be blank")
+  .max(100, "must have at most 100 characters")
+  .regex(/^[^\p{Cc}\p{Surrogate}]*$/u, "must not have control characters");
+const guestBody = z.strictObject({
+  quizId: id,
+  reservationCode: shortText.refine((code) => reservationKey(code) !== "", "must have letters or digits"),
+  lastName: shortText,
+});
+
+export function registerRoutes(app: FastifyInstance, services: Services): void {
+  const { db, config } = services;
+
+  app.get("/health", async () => {
+    await db.query("select 1");
+    return { status: "ok", database: db.mode };
+  });
+  registerGuestRoutes(app, db, config.passThresholdPct);
+  // Inside its own register, the key is needed for these routes and not for the others.
+  app.register(async (operations) => {
+    operations.addHook("onRequest", async (request) => checkOpsKey(request, config.opsToken));
+    registerOperationsRoutes(operations, services);
+  });
+}
+
+function registerGuestRoutes(app: FastifyInstance, db: Db, passThresholdPct: number): void {
+  app.post("/attempts", async (request) => {
+    const attempt = await startAttempt(db, guestBody.parse(request.body));
+    if (attempt.status === "submitted") {
+      const message = "This reservation already submitted the quiz";
+      throw new ApiError(409, "already_submitted", message, { attemptId: attempt.id });
+    }
+    return toGuestView(await findAttempt(db, attempt.id));
+  });
+
+  app.get("/attempts/:id", async (request) => {
+    return toGuestView(await findAttempt(db, idParams.parse(request.params).id));
+  });
+
+  app.put("/attempts/:id/answers/:questionId", async (request, reply) => {
+    const { id: attemptId, questionId } = answerParams.parse(request.params);
+    await saveAnswer(db, attemptId, questionId, answerBody.parse(request.body).optionIds);
+    return reply.status(204).send();
+  });
+
+  app.post("/attempts/:id/submit", async (request) => {
+    return toResultView(await submitAttempt(db, idParams.parse(request.params).id, passThresholdPct));
+  });
+}
+
+function registerOperationsRoutes(app: FastifyInstance, { config, db, llm, fetchRules }: Services): void {
+  // Only the configured URLs, so that nobody can make the server read other sites or spend the LLM.
+  const quizBody = z.strictObject({
+    sourceUrl: z.enum(config.houseRulesUrls, "must be one of HOUSE_RULES_URLS").default(config.houseRulesUrls[0] ?? ""),
+  });
+
+  // Requests for the same rules at the same time share one generation, which also saves LLM calls.
+  const inProgress = new Map<string, Promise<PublishedQuiz>>();
+  function publishOnce(rules: FetchedRules): Promise<PublishedQuiz> {
+    const running = inProgress.get(rules.contentHash);
+    if (running) return running;
+    const started = getQuizForRules(db, rules, llm, { timeoutMs: config.llm.timeoutMs }).finally(() =>
+      inProgress.delete(rules.contentHash),
+    );
+    inProgress.set(rules.contentHash, started);
+    return started;
+  }
+
+  app.post("/quizzes", async (request, reply) => {
+    const { sourceUrl } = quizBody.parse(request.body ?? {});
+    const { quizId, reused } = await publishOnce(await fetchRules(sourceUrl));
+    if (!quizId) throw new ApiError(503, "no_valid_quiz", "These rules do not give enough valid questions");
+    const { generatedBy, questions } = await findQuiz(db, quizId);
+    return reply.status(reused ? 200 : 201).send({ quizId, reused, generatedBy, questionCount: questions.length });
+  });
+
+  app.get("/quizzes/:id", async (request) => findQuiz(db, idParams.parse(request.params).id));
+}
+
+async function findAttempt(db: Db, attemptId: string): Promise<Attempt> {
+  const attempt = await getAttempt(db, attemptId);
+  if (!attempt) throw new ApiError(404, "not_found", "This attempt does not exist");
+  return attempt;
+}
+
+async function findQuiz(db: Db, quizId: string) {
+  const quiz = await getQuiz(db, quizId);
+  if (!quiz) throw new ApiError(404, "not_found", "This quiz does not exist");
+  return quiz;
+}
+
+/** The hashes have the same length, and comparing them takes the same time whatever the key is. */
+function checkOpsKey(request: FastifyRequest, opsToken: string): void {
+  const key = request.headers["x-ops-token"];
+  if (typeof key !== "string" || !timingSafeEqual(sha256(key), sha256(opsToken))) {
+    throw new ApiError(401, "unauthorized", "This route needs the operations key in x-ops-token");
+  }
+}
+
+function sha256(text: string): Buffer {
+  return createHash("sha256").update(text).digest();
+}

@@ -83,6 +83,10 @@ Each one says who made it and why.
 | Multi questions in the prompt | At least 2 non-critical ones are asked for per bank; a bank with fewer is accepted | Pipe | Partial credit is part of the brief, but it should not block a bank |
 | Invented consequences | A question is rejected when its correct answer mentions towing, a ticket or fine, the end of the stay or losing the refund and the quoted rule does not | Pipe, on Claude's proposal | Groq invented a consequence twice for a rule that states none; other inventions can still pass (extra E3) |
 | Order of the options | Mixed when the quiz is stored, always in the same order for the same text | Claude, reported to Pipe | The LLM wrote the correct option in the same place in 34 of 35 questions for Pine Court |
+| Critical questions in the result | The final result says which questions were critical; the view before submitting does not | Pipe, on Claude's proposal | A guest with 81.3% who did not pass could not tell why |
+| Malformed ids | 400, not 404 | Pipe, on Claude's proposal | It tells "badly written" apart from "does not exist" |
+| Same quiz requested twice at once | The requests share one generation | Claude, reported to Pipe | A request that hit the Groq limit could store the quiz without LLM and discard the good one |
+| Logs | Requests are logged without the query string, and unexpected errors with only their name, code, message and stack | Claude, reported to Pipe | Database errors carry the values of the row, such as the last name |
 | Graphify | Not used | Pipe | Not needed for this project |
 
 ## Open

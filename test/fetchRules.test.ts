@@ -28,6 +28,12 @@ describe("fetchRules", () => {
     expect(await hashOf(`${MARKDOWN}- One more rule.`)).not.toBe(await hashOf(MARKDOWN));
   });
 
+  it("says why the connection failed", async () => {
+    const cause = Object.assign(new Error("not found"), { code: "ENOTFOUND" });
+    const fetchFn = () => Promise.reject(new TypeError("fetch failed", { cause }));
+    await expect(fetchRules(RULES_URL, { fetchFn })).rejects.toThrow("could not be downloaded (ENOTFOUND)");
+  });
+
   it("does not request a URL that is not https", async () => {
     let requests = 0;
     const fetchFn = async () => {

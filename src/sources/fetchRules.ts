@@ -38,8 +38,14 @@ export async function fetchRules(
   } catch (error) {
     if (error instanceof RulesFetchError) throw error;
     if (signal.aborted) throw new RulesFetchError(`The rules file took longer than ${timeoutMs} ms`);
-    throw new RulesFetchError("The rules file could not be downloaded", { cause: error });
+    throw new RulesFetchError(`The rules file could not be downloaded${networkCode(error)}`, { cause: error });
   }
+}
+
+/** fetch hides the real reason, such as ENOTFOUND, in the cause of its error. */
+function networkCode(error: unknown): string {
+  const cause = error instanceof Error ? error.cause : undefined;
+  return cause instanceof Error && "code" in cause ? ` (${cause.code})` : "";
 }
 
 /** Blank space at the end is ignored: some editors and sites remove the final newline. */

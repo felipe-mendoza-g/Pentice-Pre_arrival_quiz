@@ -1,0 +1,225 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Db } from "../src/db/client.ts";
+import { getQuiz } from "../src/db/repo.ts";
+import { createLlmClient, type LlmClient, LlmError } from "../src/llm/client.ts";
+import { BROKEN_URL, buildTestApp, HARBOR_URL, OPS, PINE_URL, SHORT_URL } from "./helpers/app.ts";
+import { openTestDb } from "./helpers/db.ts";
+
+const FAKE_LLM = {
+  provider: "fake" as const,
+  baseUrl: undefined,
+  apiKey: undefined,
+  model: undefined,
+  reasoningEffort: undefined,
+  timeoutMs: 1000,
+};
+const UNKNOWN_ID = "00000000-0000-4000-8000-000000000000";
+
+let db: Db;
+let app: ReturnType<typeof buildTestApp>;
+let quizId: string;
+beforeAll(async () => {
+  db = await openTestDb();
+  app = buildTestApp(db);
+  // Without a body, the first configured URL is used.
+  quizId = (await app.inject({ method: "POST", url: "/quizzes", headers: OPS })).json().quizId;
+});
+afterAll(async () => {
+  await app.close();
+  await db.close();
+});
+
+let reservation = 0;
+const startAttempt = async () => {
+  const body = { quizId, reservationCode: `API-${++reservation}`, lastName: "Lopez" };
+  return (await app.inject({ method: "POST", url: "/attempts", body })).json();
+};
+
+describe("GET /health", () => {
+  it("answers with the database mode", async () => {
+    const response = await app.inject("/health");
+    expect([response.statusCode, response.json()]).toEqual([200, { status: "ok", database: "pglite" }]);
+  });
+});
+
+describe("operations key", () => {
+  it.each([
+    ["POST", "/quizzes", {}],
+    ["POST", "/quizzes", { "x-ops-token": "wrong" }],
+    ["POST", "/quizzes", { "x-ops-token": "" }],
+    ["GET", `/quizzes/${UNKNOWN_ID}`, {}],
+  ] as const)("is needed for %s %s with %j", async (method, url, headers) => {
+    const response = await app.inject({ method, url, headers });
+    expect([response.statusCode, response.json().error]).toEqual([401, "unauthorized"]);
+  });
+});
+
+describe("POST /quizzes", () => {
+  it("uses the first configured URL by default", async () => {
+    const quiz = await app.inject({ url: `/quizzes/${quizId}`, headers: OPS });
+    expect(quiz.json()).toMatchObject({ id: quizId, sourceUrl: HARBOR_URL, generatedBy: "llm" });
+    expect(quiz.json().questions[0]).toMatchObject({ quote: expect.any(String), options: expect.any(Array) });
+  });
+
+  it.each([
+    ["a URL that is not in the configuration", { sourceUrl: "https://evil.example.com/rules.md" }, 400, "invalid_request"],
+    ["a wrong field name", { source: HARBOR_URL }, 400, "invalid_request"],
+    ["rules that cannot be fetched", { sourceUrl: BROKEN_URL }, 502, "rules_unavailable"],
+    ["rules that are too short for a quiz", { sourceUrl: SHORT_URL }, 503, "no_valid_quiz"],
+  ])("rejects %s", async (_case, body, status, error) => {
+    const response = await app.inject({ method: "POST", url: "/quizzes", headers: OPS, body });
+    expect([response.statusCode, response.json().error]).toEqual([status, error]);
+  });
+});
+
+describe("simultaneous POST /quizzes", () => {
+  it("generate once, so that a request that hits the rate limit does not replace the LLM quiz", async () => {
+    let calls = 0;
+    const llm: LlmClient = {
+      provider: "test",
+      model: "first-slow-then-limited",
+      complete: async (prompt) => {
+        if (++calls > 1) throw new LlmError("rate_limit");
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        return (createLlmClient({ ...FAKE_LLM }) as LlmClient).complete(prompt, AbortSignal.timeout(1000));
+      },
+    };
+    const twoRequestsApp = buildTestApp(db, { llm });
+    const post = () => twoRequestsApp.inject({ method: "POST", url: "/quizzes", headers: OPS, body: { sourceUrl: PINE_URL } });
+    const [first, second] = await Promise.all([post(), post()]);
+
+    expect(calls).toBe(1);
+    expect(first.json()).toMatchObject({ generatedBy: "llm", questionCount: 12 });
+    expect(second.json().quizId).toBe(first.json().quizId);
+  });
+});
+
+describe("POST /attempts", () => {
+  const valid = { reservationCode: "HB-1", lastName: "Lopez" };
+
+  it.each([
+    ["a quiz id that is not an id", { ...valid, quizId: "1" }, 400],
+    ["an unknown quiz", { ...valid, quizId: UNKNOWN_ID }, 404],
+    ["no last name", { reservationCode: "HB-1" }, 400],
+    ["a blank last name", { ...valid, lastName: "  " }, 400],
+    ["a code without letters or digits", { ...valid, reservationCode: "--" }, 400],
+    ["a very long code", { ...valid, reservationCode: "x".repeat(101) }, 400],
+    ["characters that the database does not store", { ...valid, lastName: "Lo\0pez" }, 400],
+    ["half of an emoji", { ...valid, lastName: "Lo\ud83dpez" }, 400],
+  ])("rejects %s", async (_case, body, status) => {
+    const response = await app.inject({ method: "POST", url: "/attempts", body: { quizId, ...body } });
+    expect(response.statusCode).toBe(status);
+    expect(response.json()).toEqual({ error: expect.any(String), message: expect.any(String) });
+  });
+});
+
+describe("names and codes from other languages and devices", () => {
+  it("accepts a last name with an invisible joiner", async () => {
+    const body = { quizId, reservationCode: "FA-1", lastName: "\u0639\u0644\u06cc\u200c\u067e\u0648\u0631" };
+    expect((await app.inject({ method: "POST", url: "/attempts", body })).statusCode).toBe(200);
+  });
+});
+
+describe("what a guest sees before submitting", () => {
+  it("has only the allowed fields, without the correct answers, the quotes or who took the quiz", async () => {
+    const started = await startAttempt();
+    const loaded = (await app.inject(`/attempts/${started.id}`)).json();
+
+    expect(loaded).toEqual(started);
+    expect(Object.keys(started).sort()).toEqual(["finalPct", "finalScore", "id", "passed", "questions", "status"]);
+    for (const question of started.questions) {
+      expect(Object.keys(question).sort()).toEqual(
+        ["id", "kind", "maxSelections", "options", "position", "selectedOptionIds", "text"],
+      );
+      for (const option of question.options) expect(Object.keys(option).sort()).toEqual(["id", "text"]);
+    }
+  });
+});
+
+describe("the result", () => {
+  /** Misses only the first question, which is not critical. */
+  async function submitWithOneMiss(target: typeof app, reservationCode: string) {
+    const quiz = (await getQuiz(db, quizId))?.questions ?? [];
+    const body = { quizId, reservationCode, lastName: "Lopez" };
+    const { id, questions } = (await target.inject({ method: "POST", url: "/attempts", body })).json();
+    for (const question of questions) {
+      const options = quiz.find((stored) => stored.id === question.id)?.options ?? [];
+      const right = options.filter((option) => option.isCorrect).map((option) => option.id);
+      const wrong = options.filter((option) => !option.isCorrect).map((option) => option.id).slice(0, 1);
+      const url = `/attempts/${id}/answers/${question.id}`;
+      await target.inject({ method: "PUT", url, body: { optionIds: question === questions[0] ? wrong : right } });
+    }
+    return (await target.inject({ method: "POST", url: `/attempts/${id}/submit` })).json();
+  }
+
+  it("has the score, the correct answers and the rule of each question", async () => {
+    const result = await submitWithOneMiss(app, "RES-1");
+    for (const question of result.questions) {
+      expect(Object.keys(question).sort()).toEqual(
+        ["correctOptionIds", "id", "isCritical", "kind", "maxSelections", "options", "position", "quote", "score", "section",
+          "selectedOptionIds", "text"],
+      );
+    }
+  });
+
+  it("uses the configured pass threshold", async () => {
+    const normal = await submitWithOneMiss(app, "RES-2");
+    const strict = await submitWithOneMiss(buildTestApp(db, { env: { PASS_THRESHOLD_PCT: "95" } }), "RES-3");
+    expect([normal.finalPct, normal.passed]).toEqual([89.5, true]);
+    expect([strict.finalPct, strict.passed]).toEqual([89.5, false]);
+  });
+});
+
+describe("answers", () => {
+  it.each([
+    ["an option of another question", 1, 422],
+    ["something that is not an id", "x", 400],
+  ])("rejects %s", async (_case, option, status) => {
+    const { id, questions } = await startAttempt();
+    const optionId = option === 1 ? questions[1].options[0].id : option;
+    const url = `/attempts/${id}/answers/${questions[0].id}`;
+    const response = await app.inject({ method: "PUT", url, body: { optionIds: [optionId] } });
+    expect(response.statusCode).toBe(status);
+  });
+
+  it("accepts an id in capital letters", async () => {
+    const { id, questions } = await startAttempt();
+    const url = `/attempts/${id}/answers/${questions[0].id.toUpperCase()}`;
+    const optionIds = [questions[0].options[0].id.toUpperCase()];
+    expect((await app.inject({ method: "PUT", url, body: { optionIds } })).statusCode).toBe(204);
+  });
+
+  it.each([
+    ["GET", `/attempts/${UNKNOWN_ID}`],
+    ["POST", `/attempts/${UNKNOWN_ID}/submit`],
+    ["GET", `/quizzes/${UNKNOWN_ID}`],
+    ["GET", "/nothing-here"],
+  ] as const)("answers 404 to %s %s", async (method, url) => {
+    const response = await app.inject({ method, url, headers: OPS });
+    expect([response.statusCode, response.json().error]).toEqual([404, "not_found"]);
+  });
+});
+
+describe("errors", () => {
+  it("answers 400 to a body that is not JSON", async () => {
+    const headers = { "content-type": "application/json" };
+    const response = await app.inject({ method: "POST", url: "/attempts", headers, body: "{oops" });
+    expect([response.statusCode, response.json().error]).toEqual([400, "invalid_request"]);
+  });
+
+  it("logs something unexpected without showing it to the client or logging personal data", async () => {
+    const lines: string[] = [];
+    const details = { code: "23514", params: ["SECRET-9"], detail: "Failing row contains (SECRET-9, Privatename)" };
+    const brokenDb: Db = { ...db, tx: () => Promise.reject(Object.assign(new Error("constraint failed"), details)) };
+    const brokenApp = buildTestApp(brokenDb, { logTo: { write: (line) => void lines.push(line) } });
+    const body = { quizId, reservationCode: "SECRET-9", lastName: "Privatename" };
+    const response = await brokenApp.inject({ method: "POST", url: "/attempts?code=SECRET-9", body });
+
+    expect(response.statusCode).toBe(500);
+    expect(response.json()).toEqual({ error: "internal", message: "Something went wrong" });
+    expect(lines.join("")).toContain("constraint failed");
+    expect(lines.join("")).toContain("23514");
+    expect(lines.join("")).toContain('"url":"/attempts"');
+    expect(lines.join("")).not.toMatch(/SECRET-9|Privatename/);
+  });
+});

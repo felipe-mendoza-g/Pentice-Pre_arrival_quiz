@@ -1,0 +1,40 @@
+# Examples for the VS Code extension "REST Client". The same calls in curl are in the README.
+# Start the server first: npm run dev
+
+@host = http://localhost:3000
+# The same value as OPS_TOKEN in .env
+@opsToken = local-ops-key
+
+### Is the server running?
+GET {{host}}/health
+
+### Operations: create the quiz of a building, or get the stored one. Without a body it uses the first URL.
+# @name quiz
+POST {{host}}/quizzes
+x-ops-token: {{opsToken}}
+
+### Operations: see the full quiz, with the correct answers and the quoted rules
+GET {{host}}/quizzes/{{quiz.response.body.quizId}}
+x-ops-token: {{opsToken}}
+
+### Guest: start the quiz. Sending it again returns the same attempt with its answers.
+# @name attempt
+POST {{host}}/attempts
+Content-Type: application/json
+
+{ "quizId": "{{quiz.response.body.quizId}}", "reservationCode": "HB-1042", "lastName": "Lopez" }
+
+### Guest: load the attempt
+GET {{host}}/attempts/{{attempt.response.body.id}}
+
+### Guest: answer the first question. Repeat it for each question.
+PUT {{host}}/attempts/{{attempt.response.body.id}}/answers/{{attempt.response.body.questions[0].id}}
+Content-Type: application/json
+
+{ "optionIds": ["{{attempt.response.body.questions[0].options[0].id}}"] }
+
+### Guest: submit. It needs all the questions answered.
+POST {{host}}/attempts/{{attempt.response.body.id}}/submit
+
+### Without the key, operations routes answer 401
+GET {{host}}/quizzes/{{quiz.response.body.quizId}}

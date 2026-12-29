@@ -292,15 +292,19 @@ The deterministic generator is part of the core (decided by Pipe, Dec 28): witho
 | --- | --- | --- |
 | `GET /health` | Status and DB mode (supabase or pglite) | |
 | `POST /quizzes` `{sourceUrl?}` (operations key) | Fetches rules (only URLs from `HOUSE_RULES_URLS`; the first one by default), returns the existing quiz for the hash or generates one | 400 invalid URL, 502 could not fetch, 503 no valid quiz |
-| `GET /quizzes/:id` | Operations view: questions, options, correct answers, quotes, `generated_by` | 404 |
+| `GET /quizzes/:id` (operations key) | Operations view: questions, options, correct answers, quotes, `generated_by` | 404 |
 | `POST /attempts` `{quizId, reservationCode, lastName}` | Creates an attempt or returns the open one (reload) | 404 quiz |
 |  | If that guest already submitted an attempt for that quiz, responds 409 with the id of the submitted attempt and whether a retake is still available (does not create another first attempt) | |
 | `GET /attempts/:id` | Attempt questions without correct answers, saved answers, status | 404 |
 | `PUT /attempts/:id/answers/:questionId` `{optionIds}` | Saves or replaces the answer | 409 submitted, 422 option from another question or more marks than `max_selections` |
-| `POST /attempts/:id/submit` | Requires all questions answered (otherwise 422). Grades, freezes and returns score, passed and per-question detail with the correct quote. Repeating returns the same | 404 |
+| `POST /attempts/:id/submit` | Requires all questions answered (otherwise 422). Grades, freezes and returns score, passed and per-question detail with the correct quote and whether the question was critical (only here, never before submitting; decided by Pipe, Dec 29). Repeating returns the same | 404, 422 |
 | `POST /attempts/:id/retake` | New attempt: repeats the missed questions and fills up to 7 from the reserve, non-critical first (section 6); weights by position | 409 if not submitted, if there are no missed questions or if there was already a retake |
 | `GET /reports/most-missed?quizId=` or `?sourceUrl=` | Questions sorted by miss rate: attempts, misses, rate, quoted rule | |
 | `GET /reports/guests?reservationCode=` | For the front desk: last submitted attempt, passed or not, missed rules | 404 |
+
+An id that is not a UUID gets a 400 on every route, and 404 means that the id is valid but nothing has it (decided by
+Pipe, Dec 29). Every error has the shape `{ "error": "code", "message": "..." }`; the 409 of `POST /attempts` also has
+`attemptId`. Without the operations key: 401.
 
 API documentation deliverables: `requests.http` (VS Code REST Client) and the same
 examples in curl in `HOW TO RUN`.
@@ -330,6 +334,7 @@ pre-arrival-quiz/
   src/
     config.ts              reads and validates .env (fails at startup if something essential is missing)
     server.ts              starts the API
+    app.ts                 builds the API and turns every error into a safe answer
     scoring.ts             scoring formulas (pure, no I/O)
     db/
       client.ts            connects to Supabase or PGlite
@@ -357,6 +362,8 @@ pre-arrival-quiz/
       client.ts            real provider (OpenAI-compatible) and fake provider
     api/
       routes.ts            the API routes
+      views.ts             what a guest sees before and after submitting
+      errors.ts            an error with its HTTP status
   test/
     scoring.test.ts
     validate.test.ts

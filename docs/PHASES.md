@@ -41,12 +41,12 @@ Times in minutes, approximate. Core total: about 4 hours.
   the same attempt; 409 after submitting; `generation_runs` logs every generation.
 - [x] **5. Bank and draw** (20): `quiz/draw.ts`; fixed first attempt of 7 (5 non-critical + 2
   critical at the end), questions frozen per attempt.
-- [~] **6. API and security** (40): routes from section 8, operations key, allowed URL list
+- [x] **6. API and security** (40): routes from section 8, operations key, allowed URL list
   (section 17) and `requests.http`; `test/flow.test.ts` green.
 
 ## Wednesday Dec 30 (base in place at 12:00 noon Bogota time)
 
-- [ ] **7. Reports** (25): most failed (by times shown) and per-guest report.
+- [~] **7. Reports** (25): most failed (by times shown) and per-guest report.
 - [ ] **8. Real test** (15): Groq against the two URLs without changing code; save an example.
 - [ ] **9. README** (25): HOW TO RUN, ASSUMPTIONS, NOT BUILT, AI LOG, TIME SPENT and the 5 decisions.
   - Notes to include: the reservation code is not checked against real bookings (no booking data was provided);
