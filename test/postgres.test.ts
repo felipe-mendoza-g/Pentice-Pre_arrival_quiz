@@ -3,6 +3,7 @@ import { saveAnswer, startAttempt, submitAttempt } from "../src/attempts.ts";
 import { type Db, openDb } from "../src/db/client.ts";
 import { migrate } from "../src/db/migrate.ts";
 import { getAttempt, getQuiz } from "../src/db/repo.ts";
+import { drawFirstAttempt } from "../src/quiz/draw.ts";
 import { getQuizForRules } from "../src/quiz/publish.ts";
 import { rulesFrom } from "./helpers/db.ts";
 import { pineCourt } from "./helpers/house-rules.ts";
@@ -30,13 +31,13 @@ describe.skipIf(!url)("with a real Postgres", () => {
 
   it("keeps one attempt, and a score that matches its answers, when requests arrive at once", async () => {
     const { quizId = "" } = await getQuizForRules(db, rulesFrom(rules), undefined);
-    const questions = (await getQuiz(db, quizId))?.questions.slice(0, 5) ?? [];
+    const questions = drawFirstAttempt((await getQuiz(db, quizId))?.questions ?? []);
     const optionId = (index: number, isCorrect: boolean) =>
       questions[index]?.options.find((option) => option.isCorrect === isCorrect)?.id ?? "";
 
     for (let round = 0; round < 20; round++) {
       const guest = { quizId, reservationCode: `${run}-${round}`, lastName: "Ruiz" };
-      const starts = await Promise.all(Array.from({ length: 6 }, () => startAttempt(db, guest, questions)));
+      const starts = await Promise.all(Array.from({ length: 6 }, () => startAttempt(db, guest)));
       expect(new Set(starts.map((attempt) => attempt.id)).size).toBe(1);
 
       const id = starts[0]?.id ?? "";

@@ -55,6 +55,16 @@ describe("generateBank with a working LLM", () => {
     expect(run).toMatchObject({ outcome: "llm", tokensIn: 200, tokensOut: 100 });
   });
 
+  it("asks in the extra round only for the multi questions that are missing, and accepts a bank without them", async () => {
+    const singles = harborQuestions.filter((question) => question.kind === "single");
+    const { llm, prompts } = scriptedLlm(answer(singles.slice(0, 5)), answer(singles.slice(5)));
+    const { bank } = await generateBank(harborLofts, llm);
+
+    expect(prompts[0]?.user).toContain('At least 2 questions must be "multi"');
+    expect(prompts[1]?.user).toContain('At least 2 questions must be "multi"');
+    expect(bank?.length).toBeGreaterThanOrEqual(11);
+  });
+
   it("does not ask for question 12 when 11 already make a valid bank", async () => {
     const { llm, prompts } = scriptedLlm(answer(harborQuestions.slice(0, 11)));
     const { bank, run } = await generateBank(harborLofts, llm);

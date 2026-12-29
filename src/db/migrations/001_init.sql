@@ -45,14 +45,14 @@ create table if not exists options (
   unique (question_id, position)
 );
 
--- One time that a guest answers a quiz.
+-- One time that a reservation answers a quiz.
 create table if not exists attempts (
   id uuid primary key default gen_random_uuid(),
   quiz_id uuid not null references quizzes (id),
   reservation_code text not null,
   guest_last_name text not null,
-  -- Code and last name without capitals, spaces or accents, to recognize the same guest.
-  guest_key text not null,
+  -- Only the letters and digits of the code: it identifies the reservation. The last name is for the front desk.
+  reservation_key text not null check (reservation_key <> ''),
   attempt_no int not null default 1,
   parent_attempt_id uuid references attempts (id),
   critical_count int not null,
@@ -66,12 +66,12 @@ create table if not exists attempts (
     status = 'in_progress' or num_nulls(submitted_at, final_score, final_pct, passed) = 0
   )
 );
--- One open attempt per guest and quiz: a reload returns to the same one.
+-- One open attempt per reservation and quiz: a reload returns to the same one.
 create unique index if not exists one_open_attempt
-  on attempts (quiz_id, guest_key) where status = 'in_progress';
--- One first attempt per guest and quiz, also after submitting it.
+  on attempts (quiz_id, reservation_key) where status = 'in_progress';
+-- One first attempt per reservation and quiz, also after submitting it.
 create unique index if not exists one_attempt_per_number
-  on attempts (quiz_id, guest_key, attempt_no);
+  on attempts (quiz_id, reservation_key, attempt_no);
 create unique index if not exists one_retake
   on attempts (parent_attempt_id) where parent_attempt_id is not null;
 

@@ -6,6 +6,7 @@ import {
   closeAttempt,
   findLatestAttempt,
   getAttempt,
+  getQuiz,
   type Guest,
   insertAttempt,
   insertAttemptQuestions,
@@ -13,6 +14,7 @@ import {
   type StoredQuestion,
   upsertAnswer,
 } from "./db/repo.ts";
+import { drawFirstAttempt } from "./quiz/draw.ts";
 import { countMarks, questionWeight, scoreAttempt, scoreQuestion } from "./scoring.ts";
 
 export type AttemptErrorKind = "not_found" | "already_submitted" | "invalid_answer" | "unanswered";
@@ -30,16 +32,14 @@ export class AttemptError extends Error {
 
 const MAX_SCORE = 4;
 
-/** Starts the attempt with the given questions, or returns the one that this guest already has. */
-export async function startAttempt(
-  db: Db,
-  guest: Guest,
-  questions: readonly StoredQuestion[],
-): Promise<{ id: string; status: AttemptStatus }> {
+/** Starts the first attempt and freezes its questions, or returns the attempt that this reservation already has. */
+export async function startAttempt(db: Db, guest: Guest): Promise<{ id: string; status: AttemptStatus }> {
   return db.tx(async (tx) => {
     const existing = await findLatestAttempt(tx, guest);
     if (existing) return existing;
 
+    const quiz = (await getQuiz(tx, guest.quizId)) ?? notFound();
+    const questions = drawFirstAttempt(quiz.questions);
     const id = await insertAttempt(tx, guest, questions.filter((question) => question.isCritical).length);
     if (!id) return (await findLatestAttempt(tx, guest)) ?? notFound();
     const frozen = questions.map((question, index) => ({
@@ -104,5 +104,5 @@ function scoreAnswer({ kind, options, selectedOptionIds }: AttemptQuestion): num
 }
 
 function notFound(): never {
-  throw new AttemptError("not_found", "This attempt or question does not exist");
+  throw new AttemptError("not_found", "This quiz, attempt or question does not exist");
 }

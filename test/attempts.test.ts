@@ -3,11 +3,16 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { saveAnswer, startAttempt, submitAttempt } from "../src/attempts.ts";
 import type { Db } from "../src/db/client.ts";
 import { getAttempt, getQuiz, type StoredQuestion } from "../src/db/repo.ts";
+import { drawFirstAttempt } from "../src/quiz/draw.ts";
 import { getQuizForRules } from "../src/quiz/publish.ts";
 import { countingLlm, openTestDb, rulesFrom } from "./helpers/db.ts";
 import { harborLofts } from "./helpers/house-rules.ts";
 
-const harborAnswer = readFileSync(new URL("./fixtures/llm-harbor-lofts.json", import.meta.url), "utf8");
+const fixture = readFileSync(new URL("./fixtures/llm-harbor-lofts.json", import.meta.url), "utf8");
+const harborQuestions: { kind: string }[] = JSON.parse(fixture).questions;
+// The bank starts with a critical question and a multi one. The attempt must be: 1 multi, 4 single, 2 critical.
+const first = [harborQuestions.at(-1), harborQuestions.find((question) => question.kind === "multi")];
+const harborAnswer = JSON.stringify({ questions: [...first, ...harborQuestions.filter((q) => !first.includes(q))] });
 const PASS = 75;
 const UNKNOWN_ID = "00000000-0000-4000-8000-000000000000";
 
@@ -19,18 +24,14 @@ let guestNumber = 0;
 beforeAll(async () => {
   db = await openTestDb();
   quizId = (await getQuizForRules(db, rulesFrom(harborLofts), countingLlm(harborAnswer).llm)).quizId ?? "";
-  const questions = (await getQuiz(db, quizId))?.questions ?? [];
-  const multi = questions.filter((question) => question.kind === "multi").slice(0, 1);
-  const single = questions.filter((question) => question.kind === "single" && !question.isCritical).slice(0, 3);
-  const critical = questions.filter((question) => question.isCritical).slice(0, 1);
-  drawn = [...multi, ...single, ...critical];
+  drawn = drawFirstAttempt((await getQuiz(db, quizId))?.questions ?? []);
 });
 afterAll(() => db.close());
 
 const newGuest = () => ({ quizId, reservationCode: `HB-${++guestNumber}`, lastName: "Lopez" });
 
 async function newAttempt(): Promise<string> {
-  return (await startAttempt(db, newGuest(), drawn)).id;
+  return (await startAttempt(db, newGuest())).id;
 }
 
 const correctIds = (question: StoredQuestion) => question.options.filter((o) => o.isCorrect).map((o) => o.id);
@@ -48,45 +49,67 @@ describe("startAttempt", () => {
   it("freezes the questions, their order and their weights", async () => {
     const attempt = await getAttempt(db, await newAttempt());
 
-    expect(attempt).toMatchObject({ status: "in_progress", attemptNo: 1, criticalCount: 1, finalScore: null });
+    expect(attempt).toMatchObject({ status: "in_progress", attemptNo: 1, criticalCount: 2, finalScore: null });
     expect(attempt?.questions.map((question) => question.id)).toEqual(drawn.map((question) => question.id));
-    expect(attempt?.questions.map((question) => question.weight)).toEqual([1, 1.1, 1.1 ** 2, 1.1 ** 3, 1.1 ** 4]);
+    expect(attempt?.questions.map((question) => question.weight)).toEqual(
+      [0, 1, 2, 3, 4, 5, 6].map((power) => 1.1 ** power),
+    );
   });
 
   it("returns the same attempt with its answers after a reload", async () => {
     const guest = newGuest();
-    const first = await startAttempt(db, guest, drawn);
+    const first = await startAttempt(db, guest);
     await saveAnswer(db, first.id, at(1).id, correctIds(at(1)));
-    const reload = await startAttempt(db, { ...guest, reservationCode: ` ${guest.reservationCode.toLowerCase()}`, lastName: "LÓPEZ" }, drawn);
+    const reload = await startAttempt(db, { ...guest, reservationCode: ` ${guest.reservationCode.toLowerCase()}.` });
 
     expect(reload).toEqual({ id: first.id, status: "in_progress" });
     const answers = (await getAttempt(db, first.id))?.questions.map((question) => question.selectedOptionIds);
-    expect(answers).toEqual([null, correctIds(at(1)), null, null, null]);
+    expect(answers).toEqual([null, correctIds(at(1)), null, null, null, null, null]);
     expect(await getAttempt(db, first.id)).toMatchObject({ lastName: "Lopez", reservationCode: guest.reservationCode });
+  });
+
+  it("keeps the last name of the guest who started when another person of the reservation comes later", async () => {
+    const guest = newGuest();
+    const { id } = await startAttempt(db, guest);
+
+    expect(await startAttempt(db, { ...guest, lastName: "Perez" })).toEqual({ id, status: "in_progress" });
+    expect((await getAttempt(db, id))?.lastName).toBe("Lopez");
   });
 
   it("creates only one attempt when two requests arrive at once", async () => {
     const guest = newGuest();
-    const [a, b] = await Promise.all([startAttempt(db, guest, drawn), startAttempt(db, guest, drawn)]);
+    const [a, b] = await Promise.all([startAttempt(db, guest), startAttempt(db, guest)]);
     expect(a.id).toBe(b.id);
   });
 
-  it.each([0, 2])("stores that the attempt has %i critical questions", async (criticalCount) => {
-    const questions = (await getQuiz(db, quizId))?.questions ?? [];
-    const critical = questions.filter((question) => question.isCritical).slice(0, criticalCount);
-    const { id } = await startAttempt(db, newGuest(), [at(1), ...critical]);
-    expect((await getAttempt(db, id))?.criticalCount).toBe(criticalCount);
+  it("stores that an attempt has no critical questions, as with Harbor Lofts without LLM", async () => {
+    const other = await getQuizForRules(db, rulesFrom(`${harborLofts}\nWithout LLM.`), undefined);
+    const { id } = await startAttempt(db, { ...newGuest(), quizId: other.quizId ?? "" });
+    const attempt = await getAttempt(db, id);
+    expect(attempt?.criticalCount).toBe(0);
+    expect(attempt?.questions).toHaveLength(7);
+  });
+
+  it("gives the same questions to every guest", async () => {
+    const [a, b] = [await getAttempt(db, await newAttempt()), await getAttempt(db, await newAttempt())];
+    expect(a?.questions).toEqual(b?.questions);
+  });
+
+  it("does not find an unknown quiz", async () => {
+    await expect(startAttempt(db, { ...newGuest(), quizId: UNKNOWN_ID })).rejects.toMatchObject({ kind: "not_found" });
   });
 
   it("returns the submitted attempt instead of creating another first one", async () => {
     const guest = newGuest();
-    const { id } = await startAttempt(db, guest, drawn);
+    const { id } = await startAttempt(db, guest);
     await answerAll(id);
     await submitAttempt(db, id, PASS);
 
-    const otherSpelling = { ...guest, reservationCode: guest.reservationCode.toLowerCase(), lastName: "López" };
-    expect(await startAttempt(db, guest, drawn)).toEqual({ id, status: "submitted" });
-    expect(await startAttempt(db, otherSpelling, drawn)).toEqual({ id, status: "submitted" });
+    const otherSpelling = { ...guest, reservationCode: guest.reservationCode.replace("-", " ") };
+    const otherLastName = { ...guest, lastName: "Perez" };
+    expect(await startAttempt(db, guest)).toEqual({ id, status: "submitted" });
+    expect(await startAttempt(db, otherLastName)).toEqual({ id, status: "submitted" });
+    expect(await startAttempt(db, otherSpelling)).toEqual({ id, status: "submitted" });
   });
 });
 
@@ -137,18 +160,22 @@ describe("saveAnswer", () => {
 describe("rules of the attempts table", () => {
   const insert = (code: string, no: number, status: string, parent: string | null = null) =>
     db.query(
-      `insert into attempts (quiz_id, reservation_code, guest_last_name, guest_key, attempt_no, critical_count, status,
+      `insert into attempts (quiz_id, reservation_code, guest_last_name, reservation_key, attempt_no, critical_count, status,
          parent_attempt_id, final_score, final_pct, passed, submitted_at)
        values ($1, $2, 'Diaz', $2, $3, 0, $4, $5, 4, 100, true, now()) returning id`,
       [quizId, code, no, status, parent],
     ) as Promise<{ id: string }[]>;
 
-  it("allows one open attempt per guest", async () => {
+  it("allows one open attempt per reservation", async () => {
     await insert("open", 1, "in_progress");
     await expect(insert("open", 2, "in_progress")).rejects.toThrow("one_open_attempt");
   });
 
-  it("allows one first attempt per guest, also after submitting", async () => {
+  it("does not allow a reservation code without letters or digits", async () => {
+    await expect(startAttempt(db, { ...newGuest(), reservationCode: "--" })).rejects.toThrow("reservation_key");
+  });
+
+  it("allows one first attempt per reservation, also after submitting", async () => {
     await insert("first", 1, "submitted");
     await expect(insert("first", 1, "in_progress")).rejects.toThrow("one_attempt_per_number");
   });
@@ -173,7 +200,7 @@ describe("submitAttempt", () => {
     const attempt = await submitAttempt(db, id, PASS);
 
     expect(attempt).toMatchObject({ status: "submitted", finalScore: 4, finalPct: 100, passed: true });
-    expect(attempt.questions.map((question) => question.score)).toEqual([4, 4, 4, 4, 4]);
+    expect(attempt.questions.map((question) => question.score)).toEqual([4, 4, 4, 4, 4, 4, 4]);
   });
 
   it("gives 2 points for one correct mark in a multi question", async () => {
@@ -182,15 +209,25 @@ describe("submitAttempt", () => {
     await saveAnswer(db, id, at(0).id, correctIds(at(0)).slice(0, 1));
     const attempt = await submitAttempt(db, id, PASS);
 
-    // (1.0 * 2 + 5.1051 * 4) / 6.1051
-    expect(attempt).toMatchObject({ finalScore: 3.6724, finalPct: 91.8, passed: true });
+    // (1.0 * 2 + 8.4872 * 4) / 9.4872
+    expect(attempt).toMatchObject({ finalScore: 3.7892, finalPct: 94.7, passed: true });
     expect(attempt.questions[0]?.score).toBe(2);
   });
 
-  it("does not pass with 76% when the missed question is critical", async () => {
+  it("does not pass with 81.3% when the missed question is critical", async () => {
     const id = await newAttempt();
-    await answerAll(id, [at(4)]);
-    expect(await submitAttempt(db, id, PASS)).toMatchObject({ finalScore: 3.0407, finalPct: 76, passed: false });
+    await answerAll(id, [at(6)]);
+    // (9.4872 - 1.7716) * 4 / 9.4872
+    expect(await submitAttempt(db, id, PASS)).toMatchObject({ finalScore: 3.2531, finalPct: 81.3, passed: false });
+  });
+
+  it.each([
+    { missed: [0, 1], finalPct: 77.9, passed: true },
+    { missed: [3, 4], finalPct: 70.5, passed: false },
+  ])("passes or not depending on which normal questions are missed: $missed", async ({ missed, finalPct, passed }) => {
+    const id = await newAttempt();
+    await answerAll(id, missed.map(at));
+    expect(await submitAttempt(db, id, PASS)).toMatchObject({ finalPct, passed });
   });
 
   it("stores when it was submitted and which questions were wrong", async () => {

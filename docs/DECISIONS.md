@@ -9,7 +9,7 @@ Each one says who made it and why.
 | --- | --- | --- | --- |
 | Window | Do the challenge in this window, without asking for another date | Pipe | Asking for a date could count against him in the process |
 | Time | Base in place Wed Dec 30 at 12:00 noon Bogota time; then details and extras without a hard cutoff; submission no later than 3:00 p.m. Bogota time | Pipe | Arrive calm; the real deadline is 5:10 p.m. |
-| Extras | In this order: retake, notice for guests with old rules, second reviewer LLM, web screen | Pipe | The no-LLM fallback and the per-guest report moved to the core |
+| Extras | In this order: second reviewer LLM (one call for the whole bank, to stay under Groq's token limit), retake, notice for guests with old rules, web screen (updated Dec 29) | Pipe | The no-LLM fallback and the per-guest report moved to the core |
 | Bank and critical questions | Move to the core (phases 2 and 5) | Pipe, on Claude's proposal | The pass rule needs the critical questions and each attempt draws its questions from the bank |
 
 ## Stack
@@ -36,7 +36,7 @@ Each one says who made it and why.
 | Partial | Partial credit counts in the score and in the report | Pipe | Reflects what the guest did understand |
 | Pass | 75% and no critical question failed; critical questions at the end of the attempt | Pipe | Failing a single question should not force a retake, failing a critical one should |
 | Bank | About 12 validated questions per rules version (see the bank row below) | Pipe | Allows new questions on a retake |
-| Guest | Booking code + last name; no ID document | Pipe, on Claude's proposal | An ID document is sensitive data the quiz does not need |
+| Guest | Booking code + last name; no ID document (since Dec 29 only the code identifies the attempt) | Pipe, on Claude's proposal | An ID document is sensitive data the quiz does not need |
 | Language | Everything in English | Pipe | The company is from the US |
 
 ## Decided after the agent review (Dec 28, night)
@@ -77,8 +77,11 @@ Each one says who made it and why.
 | Rules hash | Ignores blank space at the end of the file | Pipe | The Gist removes the final newline, so the same rules had two hashes |
 | Values without LLM | Only bold values with a number are used | Claude, reported to Pipe | "not allowed" and "forbidden" were both right in the same question |
 | Reasoning effort | Optional `LLM_REASONING_EFFORT`; `low` for `openai/gpt-oss-120b` | Claude, reported to Pipe | By default the model spent up to 2,552 of its 3,072 output tokens on reasoning and the JSON was cut |
-| Same guest, other spelling | Capitals, spaces and accents are ignored in the reservation code and the last name; the name is stored as it was typed | Pipe, on Claude's proposal | A guest who failed could change one capital letter and repeat the same 7 questions after seeing the answers |
-| Invented consequences | A question is rejected when its correct answer mentions towing, a ticket or fine, the end of the stay or the refund and the quoted rule does not | Pipe, on Claude's proposal | Groq invented a consequence twice for a rule that states none; other inventions can still pass (extra E3) |
+| Same reservation, other spelling | Only letters and digits of the reservation code are compared: case, spaces, accents and symbols are ignored | Pipe, on Claude's proposal | A guest who failed could change one character of the code and repeat the same 7 questions after seeing the answers |
+| Who takes the quiz | One quiz per reservation, taken by the guest who made the booking. The reservation code identifies the attempt; the last name is stored for the front desk but is not part of the key | Pipe | One result per booking for the front desk |
+| Multi questions in the first attempt | At least 1 among the first 5 questions when the bank has one | Pipe, on Claude's proposal | In 3 of 6 real banks the first attempt had none |
+| Multi questions in the prompt | At least 2 non-critical ones are asked for per bank; a bank with fewer is accepted | Pipe | Partial credit is part of the brief, but it should not block a bank |
+| Invented consequences | A question is rejected when its correct answer mentions towing, a ticket or fine, the end of the stay or losing the refund and the quoted rule does not | Pipe, on Claude's proposal | Groq invented a consequence twice for a rule that states none; other inventions can still pass (extra E3) |
 | Order of the options | Mixed when the quiz is stored, always in the same order for the same text | Claude, reported to Pipe | The LLM wrote the correct option in the same place in 34 of 35 questions for Pine Court |
 | Graphify | Not used | Pipe | Not needed for this project |
 

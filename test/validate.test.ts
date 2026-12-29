@@ -333,6 +333,18 @@ describe("validateQuestion", () => {
     expect(verdict({ ...criticalQuestion, kind: "multi", correct: [0, 1] })).toBe("critical_not_single");
   });
 
+  it("accepts a consequence that is in the full sentence, even if the quote is only a part of it", () => {
+    const question = {
+      text: "What happens after two noise complaints?",
+      kind: "single",
+      section: "Noise",
+      quote: "Two noise complaints in one stay",
+      options: ["The stay ends without a refund", "Nothing", "A written warning", "A call from the desk"],
+      correct: [0],
+    };
+    expect(verdict(question)).toBe("accepted");
+  });
+
   it("rejects a correct answer with a consequence that the quoted rule does not say, as Groq wrote it", () => {
     const question = {
       text: "What is the consequence of parking in a resident's numbered space even for a minute?",

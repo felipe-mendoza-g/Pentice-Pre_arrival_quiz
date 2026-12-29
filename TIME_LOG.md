@@ -9,4 +9,5 @@ Bogota time. Planning on Dec 28 is not included in this table.
 | 2. Schema and validation | 2026-12-29 | 11:43 | 11:57 | Includes four rules added at the pause |
 | 3. LLM and generation | 2026-12-29 | 11:57 | 12:58 | Includes the real test with Groq and four changes from the pause |
 | 4. Database | 2026-12-29 | 12:58 | 14:32 | Also tested on a temporary Postgres 16 |
-| 5. Bank and draw | 2026-12-29 | 14:32 | | |
+| 5. Bank and draw | 2026-12-29 | 14:32 | 14:57 | Includes the wait for Pipe's ok |
+| 6. API and security | 2026-12-29 | 14:57 | | |

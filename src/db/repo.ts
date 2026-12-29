@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { type GuestName, guestKey } from "../guest.ts";
 import type { GenerationRun } from "../quiz/generate.ts";
 import type { ValidQuestion } from "../quiz/validate.ts";
+import { reservationKey } from "../reservation.ts";
 import type { QuestionKind } from "../scoring.ts";
 import type { FetchedRules } from "../sources/fetchRules.ts";
 import type { Queryable } from "./client.ts";
@@ -34,8 +34,11 @@ export interface StoredQuiz {
   questions: StoredQuestion[];
 }
 
-export interface Guest extends GuestName {
+export interface Guest {
   quizId: string;
+  reservationCode: string;
+  /** Stored for the front desk. It does not identify the attempt. */
+  lastName: string;
 }
 
 export type AttemptStatus = "in_progress" | "submitted";
@@ -182,18 +185,18 @@ export async function findLatestAttempt(
 ): Promise<{ id: string; status: AttemptStatus } | undefined> {
   const rows = await db.query<{ id: string; status: AttemptStatus }>(
     `select id, status from attempts
-     where quiz_id = $1 and guest_key = $2 order by attempt_no desc limit 1`,
-    [guest.quizId, guestKey(guest)],
+     where quiz_id = $1 and reservation_key = $2 order by attempt_no desc limit 1`,
+    [guest.quizId, reservationKey(guest.reservationCode)],
   );
   return rows[0];
 }
 
-/** Returns undefined when another request has just created the open attempt of this guest. */
+/** Returns undefined when another request has just created the attempt of this reservation. */
 export async function insertAttempt(tx: Queryable, guest: Guest, criticalCount: number): Promise<string | undefined> {
   const rows = await tx.query<{ id: string }>(
-    `insert into attempts (quiz_id, reservation_code, guest_last_name, guest_key, critical_count)
+    `insert into attempts (quiz_id, reservation_code, guest_last_name, reservation_key, critical_count)
      values ($1, $2, $3, $4, $5) on conflict do nothing returning id`,
-    [guest.quizId, guest.reservationCode, guest.lastName, guestKey(guest), criticalCount],
+    [guest.quizId, guest.reservationCode, guest.lastName, reservationKey(guest.reservationCode), criticalCount],
   );
   return rows[0]?.id;
 }

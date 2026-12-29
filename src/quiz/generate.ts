@@ -38,6 +38,8 @@ type LlmResult = Pick<GenerationRun, "rejected" | "error" | "tokensIn" | "tokens
 
 const DEFAULT_LIMITS: TimeLimits = { timeoutMs: 20_000, budgetMs: 45_000 };
 const MAX_ROUNDS = 3;
+// Asked for in the prompt. A bank with fewer is accepted anyway.
+const WANTED_MULTI = 2;
 // With less time than this left in the budget, another call is not worth starting.
 const MIN_CALL_MS = 10;
 
@@ -90,10 +92,14 @@ async function askInRounds(markdown: string, llm: LlmClient, { timeoutMs, budget
 
 function nextPrompt(markdown: string, bank: readonly ValidQuestion[]): LlmPrompt {
   const count = MAX_BANK - bank.length;
+  const criticalCount = Math.min(count, MAX_CRITICAL - countCritical(bank));
+  const missingMulti = Math.max(0, WANTED_MULTI - bank.filter((question) => question.kind === "multi").length);
   return buildPrompt({
     markdown,
     count,
-    criticalCount: Math.min(count, MAX_CRITICAL - countCritical(bank)),
+    criticalCount,
+    // Critical questions are always single, so multi ones only fit in the rest.
+    multiCount: Math.min(missingMulti, count - criticalCount),
     acceptedTexts: bank.map((question) => question.text),
   });
 }

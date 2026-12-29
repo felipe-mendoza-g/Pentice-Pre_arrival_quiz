@@ -39,9 +39,9 @@ Times in minutes, approximate. Core total: about 4 hours.
   - Looking up a stored quiz by hash needs the database, so it is done and tested in phase 4.
 - [x] **4. Database** (40): migration runs in PGlite (the phase closes with PGlite); reload returns
   the same attempt; 409 after submitting; `generation_runs` logs every generation.
-- [~] **5. Bank and draw** (20): `quiz/draw.ts`; fixed first attempt of 7 (5 non-critical + 2
+- [x] **5. Bank and draw** (20): `quiz/draw.ts`; fixed first attempt of 7 (5 non-critical + 2
   critical at the end), questions frozen per attempt.
-- [ ] **6. API and security** (40): routes from section 8, operations key, allowed URL list
+- [~] **6. API and security** (40): routes from section 8, operations key, allowed URL list
   (section 17) and `requests.http`; `test/flow.test.ts` green.
 
 ## Wednesday Dec 30 (base in place at 12:00 noon Bogota time)
@@ -49,12 +49,14 @@ Times in minutes, approximate. Core total: about 4 hours.
 - [ ] **7. Reports** (25): most failed (by times shown) and per-guest report.
 - [ ] **8. Real test** (15): Groq against the two URLs without changing code; save an example.
 - [ ] **9. README** (25): HOW TO RUN, ASSUMPTIONS, NOT BUILT, AI LOG, TIME SPENT and the 5 decisions.
+  - Notes to include: the reservation code is not checked against real bookings (no booking data was provided);
+    one quiz per reservation, taken by the guest who made the booking.
 
 ## If time allows (in this order)
 
+- [ ] E3. Second reviewer LLM: reviews the whole bank in one call, to stay under Groq's token limit.
 - [ ] E1. Retake (only one): repeats failed questions and fills up to 7 with random ones from the reserve.
 - [ ] E2. Notice for guests with an attempt on an old rules version.
-- [ ] E3. Second reviewer LLM.
 - [ ] E4. Web screen.
 
 ## Submission (no later than Wed Dec 30, 3:00 p.m. Bogota time)

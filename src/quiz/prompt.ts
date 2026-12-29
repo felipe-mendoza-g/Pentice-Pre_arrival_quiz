@@ -18,19 +18,21 @@ export interface PromptRequest {
   count: number;
   /** How many of them must be about critical rules. */
   criticalCount: number;
+  /** How many must have two correct options. */
+  multiCount: number;
   acceptedTexts: readonly string[];
 }
 
-export function buildPrompt({ markdown, count, criticalCount, acceptedTexts }: PromptRequest): LlmPrompt {
+export function buildPrompt({ markdown, count, criticalCount, multiCount, acceptedTexts }: PromptRequest): LlmPrompt {
   const user = `Building house rules (Markdown):
 <<<
 ${markdown}
 >>>
 
-Write ${count} ${count === 1 ? "question" : "questions"}. Mix sections, prefer rules guests often get wrong: check-in steps,
+Write ${questions(count)}. Mix sections, prefer rules guests often get wrong: check-in steps,
 parking, noise, deposits and fees, visitors, pets, smoking.
 Each question: exactly 4 options. "single" has exactly 1 correct option. "multi" has exactly 2
-correct options. ${multiRequest(count, criticalCount)}${criticalRequest(criticalCount)}
+correct options. ${multiRequest(multiCount)}${criticalRequest(criticalCount)}
 Distractors must be plausible and must be
 clearly wrong according to the rules (for example the value from another rule).
 Do not repeat these questions: ${acceptedTexts.length > 0 ? JSON.stringify(acceptedTexts) : "none"}
@@ -43,13 +45,16 @@ ${SCHEMA}`;
 const CRITICAL_RULES = `rules
 with consequences (ending the stay, towing, tickets, fines), safety, minors, or identity and access`;
 
-/** Critical questions are always single, so a multi one is asked for only when there is room for it. */
-function multiRequest(count: number, criticalCount: number): string {
-  return count > criticalCount ? 'Include at least 1 "multi" question. ' : "";
+function multiRequest(count: number): string {
+  return count > 0 ? `At least ${questions(count)} must be "multi", about any other kind of rule. ` : "";
 }
 
 function criticalRequest(count: number): string {
   if (count === 0) return `Do not write questions about ${CRITICAL_RULES}.`;
-  return `At least ${count} ${count === 1 ? "question" : "questions"} must be about ${CRITICAL_RULES};
+  return `At least ${questions(count)} must be about ${CRITICAL_RULES};
 those must be "single".`;
+}
+
+function questions(count: number): string {
+  return `${count} ${count === 1 ? "question" : "questions"}`;
 }

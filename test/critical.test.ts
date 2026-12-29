@@ -93,6 +93,12 @@ describe("inventsConsequence", () => {
     ["Your stay ends immediately", "The first noise complaint is a written warning."],
     ["You are evicted", "The first noise complaint is a written warning."],
     ["You leave without a refund", "The second complaint ends the stay."],
+    ["A tow truck takes your car", numberedSpace],
+    ["Your car may be impounded", numberedSpace],
+    ["You get a parking ticket", numberedSpace],
+    ["You receive a parking citation", numberedSpace],
+    ["You will be asked to leave", "The first noise complaint is a written warning."],
+    ["Your stay is terminated", "The first noise complaint is a written warning."],
   ])("finds %j when the rule does not say it", (answer, rule) => {
     expect(inventsConsequence(answer, rule)).toBe(true);
   });
@@ -103,6 +109,7 @@ describe("inventsConsequence", () => {
     ["You can be fined by the city", "Without a permit it is ticketed by the city."],
     ["The end of your stay, with no refund", "Two noise complaints in one stay end the stay without a refund."],
     ["You are asked to leave, ending the stay", "The second complaint ends the stay."],
+    ["It is refunded within 7 days", "A $250 deposit is held at check-in and released within 7 days after check-out."],
     ["You must define the end time", "Quiet hours end at 8:00 AM."],
     ["Bags go to the shed", numberedSpace],
   ])("accepts %j when the rule says it or it is not a consequence", (answer, rule) => {

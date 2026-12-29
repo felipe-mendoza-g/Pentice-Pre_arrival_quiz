@@ -31,10 +31,10 @@ export function isCriticalRule(rule: string): boolean {
 
 /** Consequences that an answer cannot mention unless the rule does too. A ticket and a fine count as the same. */
 const CONSEQUENCES = [
-  /\btow(s|ed|ing)?\b/i,
-  /\b(ticket(s|ed)?|fine[sd]?)\b/i,
-  /\bevict|\bend(s|ed|ing)?\b.*\bstay\b|\bstay\b.*\bend(s|ed)?\b/i,
-  /\brefund/i,
+  /\b(tow(s|ed|ing)?|impound(s|ed)?)\b/i,
+  /\b(ticket(s|ed)?|fine[sd]?|citation)\b/i,
+  /\bevict|\basked to leave\b|\bend(s|ed|ing)?\b.*\bstay\b|\bstay\b.*\b(end(s|ed)?|terminated)\b/i,
+  /\b(no|not|non|without|los(e|es|ing))\b.*\brefund/i,
 ];
 
 /** True for "Your car will be towed" when the rule only says "Do not park in a numbered space". */

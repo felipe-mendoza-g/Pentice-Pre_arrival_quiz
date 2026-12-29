@@ -105,14 +105,15 @@ options(id uuid pk, question_id uuid fk, position int check between 1 and 4, tex
         is_correct boolean, unique(question_id, position))
 
 -- attempts: one time a guest answers a quiz
-attempts(id uuid pk, quiz_id uuid fk, reservation_code text, guest_last_name text, guest_key text, attempt_no int, parent_attempt_id uuid null,
+attempts(id uuid pk, quiz_id uuid fk, reservation_code text, guest_last_name text, reservation_key text, attempt_no int, parent_attempt_id uuid null,
          status text check in ('in_progress','submitted'), final_score double precision null,
          final_pct double precision null, passed boolean null, started_at timestamptz, submitted_at timestamptz null)
--- guest_key: code and last name without capitals, spaces or accents, so other spellings are the same guest
--- only one open attempt per guest and quiz (reload = same attempt)
-unique index on attempts(quiz_id, guest_key) where status = 'in_progress'
--- only one first attempt per guest and quiz, also after submitting it
-unique index on attempts(quiz_id, guest_key, attempt_no)
+-- reservation_key: only the letters and digits of the code, in capitals and without accents. It identifies the
+-- reservation; the last name is stored for the front desk and is not part of the key (decided by Pipe, Dec 29)
+-- only one open attempt per reservation and quiz (reload = same attempt)
+unique index on attempts(quiz_id, reservation_key) where status = 'in_progress'
+-- only one first attempt per reservation and quiz, also after submitting it
+unique index on attempts(quiz_id, reservation_key, attempt_no)
 -- a submitted attempt always has submitted_at, final_score, final_pct and passed (check)
 -- only one retake per attempt
 unique index on attempts(parent_attempt_id) where parent_attempt_id is not null
@@ -157,7 +158,7 @@ pct = S / 4 * 100
 - `passed = pct >= 75 AND no critical question missed` (decided by Pipe, Dec 28), with `pct` rounded to 1 decimal: 74.96% is shown as 75.0% and passes (decided by Pipe, Dec 29). A critical question counts as missed if its score is below 4.
 - Critical questions (decided by Pipe after the review): they are marked by code in `quiz/critical.ts`, never by the LLM, by searching for phrases in the full sentence of the rules that contains `rule_quote` (which has already passed the verbatim quote validation), so a partial quote cannot hide a critical rule (updated Dec 29). Four groups: consequences ("end(s) the stay", "without a refund", "towed", "ticketed", "fined", "lock change", "assumed to have happened"), safety ("fire", "emergency", "elevator", "glass near the pool"), minors ("under 18", "under 12", "children"), identity or access ("ID", "legal maximum", "only the people named", "do not share"). A normal price ("$18 per night") is not critical. Critical questions are always `single`. At most 2 critical questions per attempt, in the last 2 positions. `test/critical.test.ts` lists the sentences that must come out critical in each building and checks for false positives. The prompt asks for at least 4 questions about critical sentences.
 - N = 7 questions per attempt (decided by Pipe). Bank of 12 per rules version (minimum 11), 4 to 5 in reserve. Bank mix (decided by Pipe, Dec 29): at least 8 non-critical and at most 4 critical. Sum of weights with 7: 9.4872.
-- First attempt (decided by Pipe): always the same 7 for everyone, no randomness: the 5 non-critical questions with the lowest bank positions and then the 2 critical questions with the lowest positions. Reproducible and testable without a seed.
+- First attempt (decided by Pipe): always the same 7 for everyone, no randomness: the 5 non-critical questions with the lowest bank positions and then the 2 critical questions with the lowest positions. If the first non-critical `multi` question of the bank comes later, it moves to fifth place, so that every attempt has at least one when the bank does (decided by Pipe, Dec 29). Reproducible and testable without a seed.
 - Retake (decided by Pipe, extra E1): only one per guest and quiz. It repeats the questions missed in the previous attempt and fills up to 7 with random non-critical questions from the reserve; if those run out, it fills with random critical questions from the reserve, never more than 2 critical per attempt, counting the missed ones (updated Dec 29). Critical questions still go last. With a bank of at least 11 and at least 8 non-critical, the retake always has at least 5 questions, so it is never blocked. The draw is frozen in `attempt_questions`, so no seed needs to be stored; in tests the random generator is injected.
 - If the bank has 0 or 1 critical questions (this happens with the deterministic fallback on Harbor Lofts), `draw.ts` fills in with non-critical questions and the attempt stores `critical_count`; the README explains it.
 - Critical questions go at the end for two reasons: they weigh more and they also block passing.
@@ -222,7 +223,7 @@ Building house rules (Markdown):
 Write {k} questions. Mix sections, prefer rules guests often get wrong: check-in steps,
 parking, noise, deposits and fees, visitors, pets, smoking.
 Each question: exactly 4 options. "single" has exactly 1 correct option. "multi" has exactly 2
-correct options. Include at least 1 "multi" question. At least 4 questions must be about rules
+correct options. At least 2 questions must be "multi", about any other kind of rule. At least 4 questions must be about rules
 with consequences (ending the stay, towing, tickets, fines), safety, minors, or identity and access;
 those must be "single". Distractors must be plausible and must be
 clearly wrong according to the rules (for example the value from another rule).
@@ -237,8 +238,9 @@ Schema:
 Prompt version: `quiz-v2`. Parameters: `response_format: {type: "json_object"}` when the provider supports it,
 `temperature: 0.3`, `reasoning_effort` from `LLM_REASONING_EFFORT` when it is set. Store `prompt_version` in the quiz.
 
-In the extra rounds the prompt asks only for the critical questions still missing (or for none), and asks for a
-"multi" question only when there is room for a non-critical one, because critical questions are always "single".
+In the extra rounds the prompt asks only for the critical questions still missing (or for none), and only for the
+"multi" ones still missing up to 2, when there is room for non-critical ones, because critical questions are always
+"single". A bank with fewer than 2 "multi" questions is accepted anyway (decided by Pipe, Dec 29).
 
 ### 7.3 Validation (each rule has a test in `test/validate.test.ts`)
 
@@ -298,7 +300,7 @@ The deterministic generator is part of the core (decided by Pipe, Dec 28): witho
 | `POST /attempts/:id/submit` | Requires all questions answered (otherwise 422). Grades, freezes and returns score, passed and per-question detail with the correct quote. Repeating returns the same | 404 |
 | `POST /attempts/:id/retake` | New attempt: repeats the missed questions and fills up to 7 from the reserve, non-critical first (section 6); weights by position | 409 if not submitted, if there are no missed questions or if there was already a retake |
 | `GET /reports/most-missed?quizId=` or `?sourceUrl=` | Questions sorted by miss rate: attempts, misses, rate, quoted rule | |
-| `GET /reports/guests?reservationCode=&lastName=` | For the front desk: last submitted attempt, passed or not, missed rules | 404 |
+| `GET /reports/guests?reservationCode=` | For the front desk: last submitted attempt, passed or not, missed rules | 404 |
 
 API documentation deliverables: `requests.http` (VS Code REST Client) and the same
 examples in curl in `HOW TO RUN`.
@@ -309,8 +311,8 @@ examples in curl in `HOW TO RUN`.
    quote is not found it is dropped and logged, missing ones are regenerated, and if the bank
    is still below 11 the deterministic generator fills it from the same rules text.
 2. Passed: final score at or above 75% and no critical question missed (critical questions sit
-   last, where weights are highest); the front desk looks up a guest by reservation code and last
-   name and sees passed or not and the rules missed, to go over at check-in; the guest sees the
+   last, where weights are highest); the front desk looks up a guest by reservation
+   code and sees the last name, passed or not and the rules missed, to go over at check-in; the guest sees the
    score and the correct rule for each miss.
 3. Retake (built if time allows, otherwise planned): allowed once; it creates a new attempt that repeats the missed questions, never repeats the
    ones answered right, and fills the rest with unseen questions from the bank; the previous
@@ -334,7 +336,7 @@ pre-arrival-quiz/
       migrate.ts           runs the migrations
       migrations/001_init.sql
       repo.ts              all SQL queries
-    guest.ts               recognizes the same guest written in another way
+    reservation.ts         recognizes the same reservation code written in another way
     attempts.ts            starts, answers and submits an attempt
     sources/
       fetchRules.ts        fetches the Markdown and computes its hash
@@ -414,8 +416,8 @@ deterministic generator, DB and attempts, bank and draw, security, API, most-mis
 per-guest report. The 4 hours are a guide, not a limit: the core is not cut, and TIME SPENT
 states the real time.
 
-Extras "if time goes well", in this order: 1) retake, 2) notice for guests with an attempt on
-an old version of the rules, 3) second reviewer LLM, 4) web screen. Rule: the
+Extras "if time goes well", in this order: 1) second reviewer LLM, 2) retake, 3) notice for guests
+with an attempt on an old version of the rules, 4) web screen (order updated by Pipe, Dec 29). Rule: the
 second LLM and the screen are not started until the
 core has green tests and a README draft. Cutoff (decided by Pipe): on Wed Dec 30 at 12:00 noon the
 base has to be in place; from then on only details and extras, without dropping anything
@@ -485,13 +487,13 @@ was left out because of time.
 | Fallback without LLM | Decided by Pipe (Dec 28) | In the core |
 | Retake | Decided by Pipe (Dec 28) | Only one; repeats missed questions and fills with random questions from the reserve, non-critical first, at most 2 critical (Dec 29) |
 | Security | Decided by Pipe (Dec 28) | See section 17 |
-| Second reviewer LLM | Decided by Pipe (Dec 28) | Extra at the end, only if time is left |
+| Second reviewer LLM | Decided by Pipe (Dec 28) | First extra, only if time is left; reviews the whole bank in one call (Dec 29) |
 | UI | Decided | Out of scope unless time is left |
 | Mandatory questions | Decided by Pipe (Dec 28) | Submit requires all; saved question by question |
 | Partial answer | Decided by Pipe (Dec 28) | Counts as partial in the score and in the report |
 | Correct options in multi | Decided by Pipe (Dec 28) | Exactly 2 |
 | Scale | Decided by Pipe (Dec 28) | 0 to 4 as in the brief, also as a percentage |
-| Guest | Decided by Pipe (Dec 28) | Reservation code + last name; no identity document; internal ID per attempt |
+| Guest | Decided by Pipe (Dec 28) | One quiz per reservation, identified by its code; the last name is stored for the front desk (Dec 29); no identity document; internal ID per attempt |
 | Reuse quiz by hash and generation log | Decided by Pipe (Dec 28) | Same content reuses the stored quiz; if it changes, it is generated and validated again; if that fails, the deterministic generator builds it from the new rules and a quiz from old rules is never used (Dec 29); each attempt is recorded in `generation_runs` with the path used and the errors |
 
 ## 15. Plan review before building (last planning step)
