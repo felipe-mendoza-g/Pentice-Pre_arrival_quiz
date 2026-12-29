@@ -21,9 +21,12 @@ Times in minutes, approximate. Core total: about 4 hours.
     limits page and propose the model.
   - Pipe publishes the two house-rules `.md` files himself (Gist or raw files) and gives Claude
     Code the two URLs for `HOUSE_RULES_URLS`. Until then, tests use the local copies in `data/`.
-  - Status Dec 29: code, dependencies and skills done. Open: the Groq key and the two URLs.
-- [ ] **1. Scoring** (40): `src/scoring.ts` with all the vectors from spec section 6 green.
-- [ ] **2. Schema and validation** (30): `quiz/schema.ts`, `quiz/validate.ts`, `quiz/critical.ts`.
+  - Status Dec 29: code, dependencies and skills done. Open: the Groq key (Pipe adds it as a
+    network secret at the start of phase 3). Published rules, for `HOUSE_RULES_URLS`:
+    - https://gist.githubusercontent.com/felipe-mendoza-g/c464b717c833d34d9fb8cb9ca7a1d044/raw/31849bbdb9e1f0431c94951f00d029a88cf2f223/house-rules-harbor-lofts.md
+    - https://gist.githubusercontent.com/felipe-mendoza-g/c464b717c833d34d9fb8cb9ca7a1d044/raw/31849bbdb9e1f0431c94951f00d029a88cf2f223/house-rules-pine-court.md
+- [x] **1. Scoring** (40): `src/scoring.ts` with all the vectors from spec section 6 green.
+- [~] **2. Schema and validation** (30): `quiz/schema.ts`, `quiz/validate.ts`, `quiz/critical.ts`.
   Each rule in section 7.3 with its test; a broken fixture does not throw an exception.
 - [ ] **3. LLM and generation** (45): `llm/client.ts` (Groq + fake), `sources/`, `quiz/prompt.ts`,
   `quiz/generate.ts` with timeout, retries and fallback to a stored quiz with the same hash, and

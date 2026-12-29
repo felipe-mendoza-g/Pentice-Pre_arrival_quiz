@@ -64,6 +64,8 @@ Each one says who made it and why.
 | Skill `antfu/skills/vitest` | Approved and installed in `.claude/skills/` | Claude, approved by Pipe | Guidance for writing the tests (from phase 1) |
 | Commits and pushes | Claude commits and pushes to its `claude/` branch at the end of each phase, after Pipe's ok at the pause; never to `main` without asking | Pipe | Work is saved per phase and Pipe controls `main` |
 | `docs/LEARNINGS.md` | Stays in the repo while it is private; removed from the whole git history before publishing | Claude, approved by Pipe | Cloud sessions start from a fresh clone and need the file |
+| Pass threshold comparison | The percentage rounded to one decimal is compared with 75, so 74.96% is shown as 75.0% and passes; critical questions must still all be correct | Pipe, on Claude's proposal | What the guest sees matches the result |
+| Scores and weights in the database | `double precision`, not `numeric` | Claude, approved by Pipe | `numeric` arrives as text and breaks the scoring math |
 | Graphify | Not used | Pipe | Not needed for this project |
 
 ## Open

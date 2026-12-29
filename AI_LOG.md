@@ -7,3 +7,6 @@ Tool: Claude Code (Opus 5.6) | Asked: read the brief, spec and decisions, and re
 
 ## 11:26 - Phase 0 - Config, dependencies and skills
 Tool: Claude Code | Asked: finish the project setup and install the two approved skills | Accepted: `src/config.ts` with tests written first, the Fastify and Vitest skills, Node 22.12+ in the spec | Changed or rejected: the first version accepted an LLM base URL without https and a list of rules URLs split with the wrong separator; the reviewer agent found both and they now fail at startup with a test each
+
+## 11:43 - Phase 1 - Scoring
+Tool: Claude Code | Asked: scoring formulas, with tests written by an agent that only saw the spec | Accepted: the formulas; a second agent compared 9,720 score combinations with an independent calculation and found no difference | Changed or rejected: the code compared the exact percentage with 75, so 74.96% was shown as 75.0% and failed; Pipe decided to compare the rounded value. The spec stored weights as `numeric`, which arrives as text and gave a `NaN` score; it is now `double precision`, and scoring rejects weights that are not numbers

@@ -106,8 +106,8 @@ options(id uuid pk, question_id uuid fk, position int check between 1 and 4, tex
 
 -- attempts: one time a guest answers a quiz
 attempts(id uuid pk, quiz_id uuid fk, reservation_code text, guest_last_name text, attempt_no int, parent_attempt_id uuid null,
-         status text check in ('in_progress','submitted'), final_score numeric null,
-         final_pct numeric null, passed boolean null, started_at timestamptz, submitted_at timestamptz null)
+         status text check in ('in_progress','submitted'), final_score double precision null,
+         final_pct double precision null, passed boolean null, started_at timestamptz, submitted_at timestamptz null)
 -- only one open attempt per guest and quiz (reload = same attempt)
 unique index on attempts(quiz_id, reservation_code, lower(guest_last_name)) where status = 'in_progress'
 -- only one retake per attempt
@@ -115,10 +115,10 @@ unique index on attempts(parent_attempt_id) where parent_attempt_id is not null
 -- attempts also stores critical_count int
 
 -- attempt_questions: which questions, in what order and with what weight THIS attempt sees
-attempt_questions(attempt_id uuid fk, question_id uuid fk, position int, weight numeric,
+attempt_questions(attempt_id uuid fk, question_id uuid fk, position int, weight double precision,
                   primary key(attempt_id, question_id))
 
-answers(attempt_id uuid fk, question_id uuid fk, selected_option_ids uuid[], score numeric null,
+answers(attempt_id uuid fk, question_id uuid fk, selected_option_ids uuid[], score double precision null,
         is_wrong boolean null, answered_at timestamptz, primary key(attempt_id, question_id))
 
 -- generation_runs: minimal LLM observability
@@ -150,7 +150,7 @@ pct = S / 4 * 100
 ```
 
 - Compute in `number`, store `final_score` rounded to 4 decimals and `final_pct` to 1.
-- `passed = pct >= 75 AND no critical question missed` (decided by Pipe, Dec 28). A critical question counts as missed if its score is below 4.
+- `passed = pct >= 75 AND no critical question missed` (decided by Pipe, Dec 28), with `pct` rounded to 1 decimal: 74.96% is shown as 75.0% and passes (decided by Pipe, Dec 29). A critical question counts as missed if its score is below 4.
 - Critical questions (decided by Pipe after the review): they are marked by code in `quiz/critical.ts`, never by the LLM, by searching for phrases in `rule_quote` (which has already passed the verbatim quote validation). Four groups: consequences ("end(s) the stay", "without a refund", "towed", "ticketed", "fined", "lock change", "assumed to have happened"), safety ("fire", "emergency", "elevator", "glass near the pool"), minors ("under 18", "under 12", "children"), identity or access ("ID", "legal maximum", "only the people named", "do not share"). A normal price ("$18 per night") is not critical. Critical questions are always `single`. At most 2 critical questions per attempt, in the last 2 positions. `test/critical.test.ts` lists the sentences that must come out critical in each building and checks for false positives. The prompt asks for at least 4 questions about critical sentences.
 - N = 7 questions per attempt (decided by Pipe). Bank of 12 per rules version (minimum 11), 4 to 5 in reserve. Bank mix (decided by Pipe, Dec 29): at least 8 non-critical and at most 4 critical. Sum of weights with 7: 9.4872.
 - First attempt (decided by Pipe): always the same 7 for everyone, no randomness: the 5 non-critical questions with the lowest bank positions and then the 2 critical questions with the lowest positions. Reproducible and testable without a seed.
