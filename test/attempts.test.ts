@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { saveAnswer, startAttempt, submitAttempt } from "../src/attempts.ts";
+import { saveAnswer, startAttempt, startRetake, submitAttempt } from "../src/attempts.ts";
 import type { Db } from "../src/db/client.ts";
 import { getAttempt, getQuiz, type StoredQuestion } from "../src/db/repo.ts";
 import { drawFirstAttempt } from "../src/quiz/draw.ts";
@@ -184,6 +184,100 @@ describe("saveAnswer", () => {
     const change = saveAnswer(db, id, at(1).id, wrongIds(at(1)).slice(0, 1));
     await expect(change).rejects.toMatchObject({ kind: "already_submitted" });
     expect(await getAttempt(db, id)).toEqual(submitted);
+  });
+});
+
+describe("startRetake", () => {
+  /** A submitted first attempt where these questions were missed. The last one is critical, so missing it is not passing. */
+  async function submitted(wrong: StoredQuestion[], guest = newGuest()) {
+    const { id } = await startAttempt(db, guest);
+    await answerAll(id, wrong);
+    return { id, guest, result: await submitAttempt(db, id, PASS) };
+  }
+
+  it("creates a second attempt with the missed questions, new ones and the weights of their new places", async () => {
+    const { id, guest } = await submitted([at(1), at(6)]);
+    const retake = await getAttempt(db, await startRetake(db, id));
+    const ids = retake?.questions.map((question) => question.id) ?? [];
+    const right = drawn.filter((question) => ![at(1), at(6)].includes(question)).map((question) => question.id);
+
+    expect(retake).toMatchObject({ quizId, attemptNo: 2, status: "in_progress", finalScore: null, passed: null });
+    expect(retake).toMatchObject({ reservationCode: guest.reservationCode, lastName: "Lopez" });
+    expect(ids).toEqual(expect.arrayContaining([at(1).id, at(6).id]));
+    expect(ids.filter((question) => right.includes(question))).toEqual([]);
+    expect(ids.length).toBeGreaterThanOrEqual(5);
+    expect(retake?.criticalCount).toBe(retake?.questions.filter((question) => question.isCritical).length);
+    expect(retake?.questions.every((question) => question.selectedOptionIds === null)).toBe(true);
+    expect(retake?.questions.map(({ position, weight }) => [position, weight])).toEqual(
+      ids.map((_, index) => [index + 1, 1.1 ** index]),
+    );
+  });
+
+  it("also repeats a question with half of the points", async () => {
+    const { id } = await startAttempt(db, newGuest());
+    await answerAll(id, [at(6)]);
+    await saveAnswer(db, id, at(0).id, correctIds(at(0)).slice(0, 1));
+    await submitAttempt(db, id, PASS);
+    const retake = await getAttempt(db, await startRetake(db, id));
+    expect(retake?.questions.map((question) => question.id)).toContain(at(0).id);
+  });
+
+  it("leaves the first attempt as it was, also after the retake is submitted", async () => {
+    const { id, result } = await submitted([at(6)]);
+    const retakeId = await startRetake(db, id);
+    const retake = await getAttempt(db, retakeId);
+    for (const question of retake?.questions ?? []) await saveAnswer(db, retakeId, question.id, correctIds(question));
+
+    expect(await submitAttempt(db, retakeId, PASS)).toMatchObject({ attemptNo: 2, finalPct: 100, passed: true });
+    expect(await getAttempt(db, id)).toEqual(result);
+  });
+
+  it("is also for a guest below the threshold with every critical question right", async () => {
+    const { id, result } = await submitted([at(2), at(3), at(4)]);
+    expect(result).toMatchObject({ passed: false });
+    expect((await getAttempt(db, await startRetake(db, id)))?.attemptNo).toBe(2);
+  });
+
+  it("is the attempt that the guest gets back after a reload", async () => {
+    const { id, guest } = await submitted([at(6)]);
+    const retakeId = await startRetake(db, id);
+    expect(await startAttempt(db, guest)).toEqual({ id: retakeId, status: "in_progress" });
+  });
+
+  it("uses the quiz of the first attempt when the rules of the building changed", async () => {
+    const { id } = await submitted([at(6)]);
+    await getQuizForRules(db, rulesFrom(harborLofts.replace("$300", "$350")), undefined);
+    expect((await getAttempt(db, await startRetake(db, id)))?.quizId).toBe(quizId);
+  });
+
+  it("is only one: asking again gives the id of the retake, from any of the two attempts", async () => {
+    const { id } = await submitted([at(6)]);
+    const retakeId = await startRetake(db, id);
+    const refused = { kind: "already_retaken", attemptId: retakeId };
+    await expect(startRetake(db, id)).rejects.toMatchObject(refused);
+    await expect(startRetake(db, retakeId)).rejects.toMatchObject(refused);
+
+    for (const question of (await getAttempt(db, retakeId))?.questions ?? []) {
+      await saveAnswer(db, retakeId, question.id, wrongIds(question).slice(0, 1));
+    }
+    await submitAttempt(db, retakeId, PASS);
+    await expect(startRetake(db, retakeId)).rejects.toMatchObject(refused);
+  });
+
+  it("creates only one when two requests arrive at once", async () => {
+    const { id } = await submitted([at(6)]);
+    const results = await Promise.allSettled([startRetake(db, id), startRetake(db, id)]);
+    expect(results.map((result) => result.status).sort()).toEqual(["fulfilled", "rejected"]);
+  });
+
+  it("needs a submitted attempt that did not pass", async () => {
+    await expect(startRetake(db, await newAttempt())).rejects.toMatchObject({ kind: "not_submitted" });
+    for (const wrong of [[], [at(1)]]) {
+      const { id, result } = await submitted(wrong);
+      expect(result.passed).toBe(true);
+      await expect(startRetake(db, id)).rejects.toMatchObject({ kind: "already_passed" });
+    }
+    await expect(startRetake(db, UNKNOWN_ID)).rejects.toMatchObject({ kind: "not_found" });
   });
 });
 

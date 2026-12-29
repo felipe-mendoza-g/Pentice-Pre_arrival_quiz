@@ -8,6 +8,8 @@ import type { Attempt } from "../db/repo.ts";
 export function toGuestView(attempt: Attempt, passThresholdPct: number) {
   return {
     id: attempt.id,
+    /** 1, or 2 in a retake. */
+    attemptNo: attempt.attemptNo,
     passRule: `${passThresholdPct}% or more and all critical questions correct`,
     status: attempt.status,
     finalScore: attempt.finalScore,

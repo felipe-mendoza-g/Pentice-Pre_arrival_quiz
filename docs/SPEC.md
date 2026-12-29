@@ -162,7 +162,7 @@ pct = S / 4 * 100
 - Critical questions (decided by Pipe after the review): they are marked by code in `quiz/critical.ts`, never by the LLM, by searching for phrases in the full sentence of the rules that contains `rule_quote` (which has already passed the verbatim quote validation), so a partial quote cannot hide a critical rule (updated Dec 29). Four groups: consequences ("end(s) the stay", "without a refund", "towed", "ticketed", "fined", "lock change", "assumed to have happened"), safety ("fire", "emergency", "elevator", "glass near the pool"), minors ("under 18", "under 12", "children"), identity or access ("ID", "legal maximum", "only the people named", "do not share"). A normal price ("$18 per night") is not critical. Critical questions are always `single`. At most 2 critical questions per attempt, in the last 2 positions. `test/critical.test.ts` lists the sentences that must come out critical in each building and checks for false positives. The prompt asks for at least 4 questions about critical sentences.
 - N = 7 questions per attempt (decided by Pipe). Bank of 12 per rules version (minimum 11), 4 to 5 in reserve. Bank mix (decided by Pipe, Dec 29): at least 8 non-critical and at most 4 critical. Sum of weights with 7: 9.4872.
 - First attempt (decided by Pipe): always the same 7 for everyone, no randomness: the 5 non-critical questions with the lowest bank positions and then the 2 critical questions with the lowest positions. If the first non-critical `multi` question of the bank comes later, it moves to fifth place, so that every attempt has at least one when the bank does (decided by Pipe, Dec 29). Reproducible and testable without a seed.
-- Retake (decided by Pipe, extra E1): only one per building and reservation. It repeats the questions missed in the previous attempt and fills up to 7 with random non-critical questions from the reserve; if those run out, it fills with random critical questions from the reserve, never more than 2 critical per attempt, counting the missed ones (updated Dec 29). Critical questions still go last. With a bank of at least 11 and at least 8 non-critical, the retake always has at least 5 questions, so it is never blocked. The draw is frozen in `attempt_questions`, so no seed needs to be stored; in tests the random generator is injected.
+- Retake (decided by Pipe, extra E1): only one per building and reservation, and only after an attempt that did not pass (decided by Pipe, Dec 29). It repeats the questions missed in the previous attempt and fills up to 7 with random non-critical questions from the reserve; if those run out, it fills with random critical questions from the reserve, never more than 2 critical per attempt, counting the missed ones (updated Dec 29). Critical questions still go last. With a bank of at least 11 and at least 8 non-critical, the retake always has at least 5 questions, so it is never blocked. The draw is frozen in `attempt_questions`, so no seed needs to be stored; in tests the random generator is injected.
 - If the bank has 0 or 1 critical questions (this happens with the deterministic fallback on Harbor Lofts), `draw.ts` fills in with non-critical questions and the attempt stores `critical_count`; the README explains it.
 - Critical questions go at the end for two reasons: they weigh more and they also block passing.
 - `scoring.ts` is pure: no I/O, no dates, no randomness.
@@ -329,13 +329,14 @@ are correct:
 | `GET /attempts/:id` | The rule to pass (`passRule`), the attempt questions with their critical mark and without correct answers or quotes, saved answers, status (decided by Pipe, Dec 29) | 404 |
 | `PUT /attempts/:id/answers/:questionId` `{optionIds}` | Saves or replaces the answer | 409 submitted, 422 option from another question or more marks than `max_selections` |
 | `POST /attempts/:id/submit` | Requires all questions answered (otherwise 422). Grades, freezes and returns score, passed and per-question detail with the correct quote (only here, never before submitting). Repeating returns the same | 404, 422 |
-| `POST /attempts/:id/retake` | New attempt: repeats the missed questions and fills up to 7 from the reserve, non-critical first (section 6); weights by position | 409 if not submitted, if there are no missed questions or if there was already a retake |
-| `GET /reports/most-missed?building=&quizId=` | For one building (its id, required; the response has its id and name): questions sorted by miss rate, with times shown, misses, fully right, rate and quoted rule. Only submitted attempts count. It shows the quiz of the rules that the building has now; an older one with its `quizId` | 400 no building, or not in `HOUSE_RULES_URLS`; 404 the building does not have that quiz |
+| `POST /attempts/:id/retake` | New attempt: repeats the missed questions and fills up to 7 from the reserve, non-critical first (section 6); weights by position | 404; 409 `not_submitted`, `already_passed` or `already_retaken` (with the `attemptId` of the retake) |
+| `GET /reports/most-missed?building=&quizId=` | For one building (its id, required; the response has its id and name): questions sorted by miss rate, with times shown, misses, fully right, rate and quoted rule. Only submitted first attempts count. It shows the quiz of the rules that the building has now; an older one with its `quizId` | 400 no building, or not in `HOUSE_RULES_URLS`; 404 the building does not have that quiz |
 | `GET /reports/guests?building=&reservationCode=` | For the front desk of one building (required; the response has its id and name): last submitted attempt, last name, passed or not, missed rules | 400 no building or code; 404 nothing submitted |
 
 An id that is not a UUID gets a 400 on every route, and 404 means that the id is valid but nothing has it (decided by
 Pipe, Dec 29). Every error has the shape `{ "error": "code", "message": "..." }`; the 409 of `POST /attempts` also has
-`attemptId`. Without the operations key: 401.
+`attemptId`. Without the operations key: 401. The guest view and the front desk report have
+`attemptNo`: 1, or 2 in a retake.
 
 API documentation deliverables: `requests.http` (VS Code REST Client) and the same
 examples in curl in `HOW TO RUN`.
@@ -349,7 +350,7 @@ examples in curl in `HOW TO RUN`.
    last, where weights are highest); the front desk looks up a guest by reservation
    code and sees the last name, passed or not and the rules missed, to go over at check-in; the guest sees the
    score and the correct rule for each miss.
-3. Retake (built if time allows, otherwise planned): allowed once; it creates a new attempt that repeats the missed questions, never repeats the
+3. Retake: allowed once, only to a guest who did not pass; it creates a new attempt that repeats the missed questions, never repeats the
    ones answered right, and fills the rest with unseen questions from the bank; the previous
    attempt stays untouched, and the front desk sees the latest submitted attempt.
 4. Immutable: once a question bank is published its questions, options and correct answers never
@@ -466,7 +467,8 @@ with an attempt on an old version of the rules, 4) web screen (order updated by 
 second LLM and the screen are not started until the
 core has green tests and a README draft. Cutoff (decided by Pipe): on Wed Dec 30 at 12:00 noon the
 base has to be in place; from then on only details and extras, without dropping anything
-abruptly, and the submission goes out no later than 3:00 p.m.
+abruptly, and the submission goes out no later than 3:00 p.m. The first two were built; the notice and the
+screen are next steps and are not built (decided by Pipe, Dec 29).
 Whatever is not reached stays in NOT BUILT with its plan.
 
 NOT BUILT (written plan, not code; extras move to built only if time is left): the extras not reached, Langfuse or other external observability, second
@@ -559,7 +561,7 @@ Done on the night of Dec 28 (supporting and adversarial agents). Pipe decided th
 - Database: scores in `double precision`, not `numeric` (avoids them arriving as text);
   `db.tx(fn)` in the adapter for transactions; on Supabase use the session pooler connection string.
 - Concurrency: if two `POST /attempts` arrive at the same time, `ON CONFLICT DO NOTHING` keeps one and the
-  other request re-reads it. Saving an answer and submitting lock the attempt row (`FOR UPDATE`), so an answer
+  other request re-reads it. Saving an answer, submitting and starting the retake lock the attempt row (`FOR UPDATE`), so an answer
   cannot change while it is being scored.
 - `test/postgres.test.ts` checks the locks on a real Postgres. It runs only with `TEST_DATABASE_URL`, because
   PGlite runs one transaction at a time and cannot prove them.

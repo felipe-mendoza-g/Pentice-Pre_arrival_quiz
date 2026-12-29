@@ -84,7 +84,9 @@ curl -s -G "$API/reports/guests" --data-urlencode "building=$BUILDING" \
   --data-urlencode "reservationCode=$RESERVATION" -H "x-ops-token: $OPS_TOKEN" | jq
 ```
 
-To run it again, change `RESERVATION`: a reservation that already submitted gets a 409. For the other building, use
+The only retake of this reservation is `curl -s -X POST "$API/attempts/$ATTEMPT_ID/retake"`, if it did not pass. It
+is a new attempt with its own id. To run everything again, change `RESERVATION`: a reservation that already submitted
+gets a 409, or its open retake if there is one. For the other building, use
 `BUILDING=pine-court`. A stored quiz is reused, so a quiz built without a key stays after you add one. To build it again
 locally, stop the server and delete `.data/`, which also deletes the attempts.
 
@@ -118,8 +120,9 @@ TEST_DATABASE_URL=postgres://user:password@localhost:5432/test_db npm test
 | `GET /attempts/:id` | guest | Questions and saved answers, without the correct ones |
 | `PUT /attempts/:id/answers/:questionId` | guest | Saves or replaces one answer |
 | `POST /attempts/:id/submit` | guest | Scores and closes the attempt |
-| `GET /reports/most-missed?building=&quizId=` | operations | Questions of one quiz, from most to least missed |
-| `GET /reports/guests?building=&reservationCode=` | operations | Result of one reservation and the rules it missed |
+| `POST /attempts/:id/retake` | guest | Starts the only retake of a submitted attempt that did not pass |
+| `GET /reports/most-missed?building=&quizId=` | operations | Questions of one quiz, from most to least missed. Only first attempts count |
+| `GET /reports/guests?building=&reservationCode=` | operations | Latest result of one reservation and the rules it missed |
 
 Operations routes need the header `x-ops-token`. Errors are `{ "error": "code", "message": "..." }`.
 
@@ -130,6 +133,7 @@ Operations routes need the header `x-ops-token`. Errors are `{ "error": "code", 
 3. If not, the LLM writes a bank of questions. Code validates each one, and a generator without LLM fills what is missing.
 4. A guest starts an attempt: 7 questions from the bank, the same 7 for everyone, with up to 2 critical ones at the end.
 5. Answers are saved one by one. On submit, the code scores them and the two reports can read the result.
+6. A guest who did not pass can take one retake: the missed questions, and unseen ones drawn at random from the bank, 5 to 7 in total. They are frozen too.
 
 ### Data model
 
@@ -180,7 +184,7 @@ Code decides this from a list in `src/quiz/critical.ts`, not the LLM. The guest 
 
 1. **A question that the rules do not support:** each question must quote text that exists in the rules; if not, it is dropped and logged, and the gap is filled by another LLM round or by the generator without LLM; then a second LLM call answers the questions without seeing the correct options, and a question where it chooses others is dropped too.
 2. **What "passed" means and who sees it:** 75% or more and no critical question missed; front desk staff with the operations key look up a reservation and get a JSON report with the last name, the percentage, passed or not, and the rules missed.
-3. **Retake:** not possible today, a reservation has one attempt and a second one gets a 409; the plan is one retake as a new attempt that leaves the first one as it was.
+3. **Retake:** allowed once per reservation, only if the first attempt did not pass; it is a new attempt with the missed questions and new ones from the bank, never one already answered right; the first attempt stays as it was, and the front desk sees the latest one submitted.
 4. **What is immutable:** the questions, options and correct answers once the quiz is stored; the chosen questions, their order and weights once an attempt starts; the answers and the score once it is submitted.
 5. **What to do with the most missed questions:** go over those rules at check-in and in the welcome message, and when more than half of the guests miss one, check if the rule or the question is unclear.
 
@@ -207,21 +211,22 @@ The full list, with who decided each one and why, is in [`docs/DECISIONS.md`](do
 
 | What | Why it was left out | How it would be done |
 | --- | --- | --- |
-| One retake | The first attempt and the reports were needed first. The bank already keeps 4 or 5 questions in reserve | `POST /attempts/:id/retake` creates a second attempt linked to the first, with 5 to 7 questions: the missed ones and others from the reserve, never one already answered right. The table already has `attempt_no` and `parent_attempt_id`. The most-missed report would need a filter to count only first attempts |
 | Notice for guests with old rules | A change of rules during a stay should be rare, and the attempt keeps working | Compare the quiz of the attempt with the current one of the building, and add a notice to the guest view and to the front desk report. It would appear only after operations load the new rules |
 | Web screen | Optional in the brief, which accepts documented HTTP calls | One page over the same API that blocks a third mark with `maxSelections` and shows the rule to pass |
 
 ### Known limits of the validation
 
 - The checks by code do not understand meaning. A question can quote a real rule, have the right numbers and still be wrong. The review by a second LLM call covers part of this: in 90 saved questions from real runs it dropped 4, all wrong, and it missed at least 2 other weak ones.
+- Groq's free tier limited this account to 100 requests per day for each model when this was written, and a new quiz usually uses 1 to 3 for the questions and 1 for the review. Past that limit, new quizzes are made without the LLM. Stored quizzes do not use it.
 - When the review fails, for example because of a rate limit, the questions are used without it. `generation_runs.review` says if a quiz was reviewed. The review has its own model because Groq's free tier limits the tokens per minute of each model.
 - Only four kinds of invented consequence are detected: towing, a ticket or fine, the end of the stay and a lost refund.
+- The retake repeats the missed questions, and the guest already saw their correct answers. It checks that they read them, not that they knew them.
 - Critical rules are found by a list of phrases. A building that words them in another way needs new phrases.
 - Nobody approves a quiz before guests see it. Operations can read it with `GET /quizzes/:id`, but not edit or remove it.
 
 ### What production needs
 
-1. **Guest authentication and real bookings.** Today, someone with a quiz id and another guest's code can open that attempt. A signed link per booking would fix it.
+1. **Guest authentication and real bookings.** Today, someone with a quiz id and another guest's code can open that attempt or use up the retake. A signed link per booking would fix it.
 2. **Rate limiting and HTTPS.** The server listens on localhost only, so it also needs a host setting and a deployment.
 3. **A run on Supabase**, with a backup plan and versioned migrations. Today one SQL file creates what is missing, and it does not change existing tables.
 4. **Accounts for staff.** Today operations share one key.

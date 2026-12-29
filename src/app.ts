@@ -10,6 +10,9 @@ const ATTEMPT_STATUS: Record<AttemptErrorKind, number> = {
   already_submitted: 409,
   invalid_answer: 422,
   unanswered: 422,
+  not_submitted: 409,
+  already_passed: 409,
+  already_retaken: 409,
 };
 
 /** Builds the API without opening a port, so that tests can use it directly. It logs only when logTo is given. */
@@ -42,7 +45,10 @@ function describeError(error: unknown) {
 /** Errors with a message that is safe to show. Any other error is only logged. */
 function toApiError(error: unknown): ApiError | undefined {
   if (error instanceof ApiError) return error;
-  if (error instanceof AttemptError) return new ApiError(ATTEMPT_STATUS[error.kind], error.kind, error.message);
+  if (error instanceof AttemptError) {
+    const { kind, message, attemptId } = error;
+    return new ApiError(ATTEMPT_STATUS[kind], kind, message, attemptId ? { attemptId } : undefined);
+  }
   if (error instanceof RulesFetchError) return new ApiError(502, "rules_unavailable", error.message);
   if (error instanceof ZodError) {
     const problems = error.issues.map((issue) => [issue.path.join("."), issue.message].filter(Boolean).join(": "));

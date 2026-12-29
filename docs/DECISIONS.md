@@ -9,7 +9,7 @@ Each one says who made it and why.
 | --- | --- | --- | --- |
 | Window | Do the challenge in this window, without asking for another date | Pipe | Asking for a date could count against him in the process |
 | Time | Base in place Wed Dec 30 at 12:00 noon Bogota time; then details and extras without a hard cutoff; submission no later than 3:00 p.m. Bogota time | Pipe | Arrive calm; the real deadline is 5:10 p.m. |
-| Extras | In this order: second reviewer LLM (one call for the whole bank, to stay under Groq's token limit), retake, notice for guests with old rules, web screen (updated Dec 29) | Pipe | The no-LLM fallback and the per-guest report moved to the core |
+| Extras | In this order: second reviewer LLM (one call for the whole bank, to stay under Groq's token limit), retake, notice for guests with old rules, web screen (updated Dec 29). The first two were built; the last two are next steps, not built (Dec 29) | Pipe | The no-LLM fallback and the per-guest report moved to the core |
 | Bank and critical questions | Move to the core (phases 2 and 5) | Pipe, on Claude's proposal | The pass rule needs the critical questions and each attempt draws its questions from the bank |
 
 ## Stack
@@ -45,7 +45,7 @@ Each one says who made it and why.
 | --- | --- | --- | --- |
 | Questions per attempt | 7, from a bank of 12 (5 in reserve) | Pipe, with the two agents | Leaves new questions for a retake and the guest takes less time |
 | First attempt | Always the same 7 questions for everyone, no randomness | Pipe | Reproducibility and a comparable most-failed report |
-| Retake | Only one (extra E1); repeats the failed ones and fills up to 7 with random non-critical questions from the reserve, then with critical ones from the reserve if those run out, never more than 2 critical per attempt (updated Dec 29) | Pipe | Reinforces what was failed without repeating what was right |
+| Retake | Only one (extra E1), only for guests who did not pass; repeats the failed ones and fills up to 7 with random non-critical questions from the reserve, then with critical ones from the reserve if those run out, never more than 2 critical per attempt (updated Dec 29) | Pipe | A guest who passed could lose the result. It reinforces what was failed without repeating what was right |
 | Critical questions | Decided by code by searching for phrases in the citation (consequences, safety, minors, identity or access); always single answer; at most 2 per attempt, at the end | Pipe, with the two agents | Does not depend on the LLM and can be tested |
 | Time | 4 hours is a guide, not a hard limit; honest TIME SPENT | Pipe | The email says "about 4 hours" |
 | Security | The guest view never includes the correct answers or the quoted rules; correct answers are shown only on submit and only for that attempt; random IDs; operations key for operations views and reports; only the configured buildings are accepted; validation of everything that comes in | Pipe asked for security; details proposed by Claude | So the answers are not visible and the API does not give information away |

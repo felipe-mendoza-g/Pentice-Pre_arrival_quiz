@@ -23,7 +23,8 @@ export interface MostMissedReport {
 
 /**
  * The report of one quiz of a building: the given one, or the one for the rules that the building has now.
- * Only submitted attempts count, and only questions that some guest saw.
+ * Only submitted first attempts count, so that a guest with a retake counts once. Only questions that some guest
+ * saw are listed.
  */
 export async function getMostMissed(
   db: Queryable,
@@ -32,7 +33,8 @@ export async function getMostMissed(
 ): Promise<MostMissedReport | undefined> {
   const [quiz] = await db.query<Omit<MostMissedReport, "questions">>(
     `select q.id as "quizId",
-       (select count(*)::int from attempts where quiz_id = q.id and status = 'submitted') as "submittedAttempts"
+       (select count(*)::int from attempts
+        where quiz_id = q.id and status = 'submitted' and attempt_no = 1) as "submittedAttempts"
      from quizzes q join sources s on s.id = q.source_id
      where s.building = $1 and ($2::uuid is null or q.id = $2) order by s.fetched_at desc limit 1`,
     [building, quizId ?? null],
@@ -45,7 +47,7 @@ export async function getMostMissed(
        count(*) filter (where not a.is_wrong)::int as "fullyRight",
        round((avg(1 - a.score / 4) * 100)::numeric, 1)::double precision as "missRatePct"
      from answers a
-     join attempts t on t.id = a.attempt_id and t.status = 'submitted'
+     join attempts t on t.id = a.attempt_id and t.status = 'submitted' and t.attempt_no = 1
      join questions q on q.id = a.question_id
      where t.quiz_id = $1
      group by q.id
@@ -57,6 +59,8 @@ export async function getMostMissed(
 
 export interface GuestReport {
   attemptId: string;
+  /** 1, or 2 when it is the retake. */
+  attemptNo: number;
   reservationCode: string;
   lastName: string;
   submittedAt: Date;
@@ -73,7 +77,7 @@ export async function getGuestReport(
   reservationCode: string,
 ): Promise<GuestReport | undefined> {
   const [attempt] = await db.query<Omit<GuestReport, "missedRules">>(
-    `select id as "attemptId", reservation_code as "reservationCode",
+    `select id as "attemptId", attempt_no as "attemptNo", reservation_code as "reservationCode",
        guest_last_name as "lastName", submitted_at as "submittedAt", final_pct as "finalPct", passed
      from attempts
      where building = $1 and reservation_key = $2 and status = 'submitted' order by submitted_at desc limit 1`,

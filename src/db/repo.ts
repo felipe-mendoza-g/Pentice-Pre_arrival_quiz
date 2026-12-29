@@ -223,6 +223,23 @@ export async function insertAttempt(
   return rows[0]?.id;
 }
 
+export async function findRetake(db: Queryable, attemptId: string): Promise<string | undefined> {
+  const rows = await db.query<{ id: string }>("select id from attempts where parent_attempt_id = $1", [attemptId]);
+  return rows[0]?.id;
+}
+
+/** A second attempt of the same guest and quiz, linked to the first one. */
+export async function insertRetake(tx: Queryable, firstAttemptId: string, criticalCount: number): Promise<string> {
+  const rows = await tx.query<{ id: string }>(
+    `insert into attempts (quiz_id, building, reservation_code, guest_last_name, reservation_key, attempt_no,
+       parent_attempt_id, critical_count)
+     select quiz_id, building, reservation_code, guest_last_name, reservation_key, attempt_no + 1, id, $2
+     from attempts where id = $1 returning id`,
+    [firstAttemptId, criticalCount],
+  );
+  return firstId(rows);
+}
+
 export async function insertAttemptQuestions(
   tx: Queryable,
   attemptId: string,

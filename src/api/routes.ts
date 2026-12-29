@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { saveAnswer, startAttempt, submitAttempt } from "../attempts.ts";
+import { saveAnswer, startAttempt, startRetake, submitAttempt } from "../attempts.ts";
 import type { Building } from "../building.ts";
 import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
@@ -74,6 +74,11 @@ function registerGuestRoutes(app: FastifyInstance, db: Db, passThresholdPct: num
   app.post("/attempts/:id/submit", async (request) => {
     const attempt = await submitAttempt(db, idParams.parse(request.params).id, passThresholdPct);
     return toResultView(attempt, passThresholdPct);
+  });
+
+  app.post("/attempts/:id/retake", async (request, reply) => {
+    const retakeId = await startRetake(db, idParams.parse(request.params).id);
+    return reply.status(201).send(toGuestView(await findAttempt(db, retakeId), passThresholdPct));
   });
 }
 

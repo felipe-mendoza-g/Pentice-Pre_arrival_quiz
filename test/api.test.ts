@@ -175,7 +175,9 @@ describe("what a guest sees before submitting", () => {
     const loaded = (await app.inject(`/attempts/${started.id}`)).json();
 
     expect(loaded).toEqual(started);
-    expect(Object.keys(started).sort()).toEqual(["finalPct", "finalScore", "id", "passRule", "passed", "questions", "status"]);
+    expect(Object.keys(started).sort()).toEqual([
+      "attemptNo", "finalPct", "finalScore", "id", "passRule", "passed", "questions", "status",
+    ]);
     for (const question of started.questions) {
       expect(Object.keys(question).sort()).toEqual(
         ["id", "isCritical", "kind", "maxSelections", "options", "position", "selectedOptionIds", "text"],
@@ -187,7 +189,7 @@ describe("what a guest sees before submitting", () => {
 
 describe("the result", () => {
   /** Misses only the first question, which is not critical. */
-  async function submitWithOneMiss(target: typeof app, reservationCode: string) {
+  async function takeQuiz(target: typeof app, reservationCode: string) {
     const quiz = (await getQuiz(db, quizId))?.questions ?? [];
     const body = { quizId, reservationCode, lastName: "Lopez" };
     const { id, questions } = (await target.inject({ method: "POST", url: "/attempts", body })).json();
@@ -202,7 +204,7 @@ describe("the result", () => {
   }
 
   it("has the score, the correct answers and the rule of each question", async () => {
-    const result = await submitWithOneMiss(app, "RES-1");
+    const result = await takeQuiz(app, "RES-1");
     for (const question of result.questions) {
       expect(Object.keys(question).sort()).toEqual(
         ["correctOptionIds", "id", "isCritical", "kind", "maxSelections", "options", "position", "quote", "score", "section",
@@ -211,9 +213,18 @@ describe("the result", () => {
     }
   });
 
+  it("does not give a retake to an attempt that is open or that passed", async () => {
+    const open = await startAttempt();
+    const passed = await takeQuiz(app, "RES-4");
+    for (const [id, error] of [[open.id, "not_submitted"], [passed.id, "already_passed"]]) {
+      const response = await app.inject({ method: "POST", url: `/attempts/${id}/retake` });
+      expect([response.statusCode, response.json().error]).toEqual([409, error]);
+    }
+  });
+
   it("uses the configured pass threshold", async () => {
-    const normal = await submitWithOneMiss(app, "RES-2");
-    const strict = await submitWithOneMiss(buildTestApp(db, { env: { PASS_THRESHOLD_PCT: "95" } }), "RES-3");
+    const normal = await takeQuiz(app, "RES-2");
+    const strict = await takeQuiz(buildTestApp(db, { env: { PASS_THRESHOLD_PCT: "95" } }), "RES-3");
     expect([normal.finalPct, normal.passed]).toEqual([89.5, true]);
     expect([strict.finalPct, strict.passed]).toEqual([89.5, false]);
   });
@@ -241,6 +252,7 @@ describe("answers", () => {
   it.each([
     ["GET", `/attempts/${UNKNOWN_ID}`],
     ["POST", `/attempts/${UNKNOWN_ID}/submit`],
+    ["POST", `/attempts/${UNKNOWN_ID}/retake`],
     ["GET", `/quizzes/${UNKNOWN_ID}`],
     ["GET", "/nothing-here"],
   ] as const)("answers 404 to %s %s", async (method, url) => {

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { saveAnswer, startAttempt, submitAttempt } from "../src/attempts.ts";
+import { saveAnswer, startAttempt, startRetake, submitAttempt } from "../src/attempts.ts";
 import { type Db, openDb } from "../src/db/client.ts";
 import { migrate } from "../src/db/migrate.ts";
 import { getAttempt, getQuiz } from "../src/db/repo.ts";
@@ -50,6 +50,25 @@ describe.skipIf(!url)("with a real Postgres", () => {
 
       const first = (await getAttempt(db, id))?.questions[0];
       expect(first?.score).toBe(first?.selectedOptionIds?.[0] === optionId(0, true) ? 4 : 0);
+    }
+  });
+
+  it("creates one retake when requests arrive at once, and says which one to the others", async () => {
+    const { quizId = "" } = await getQuizForRules(db, rulesFrom(rules), undefined);
+    for (let round = 0; round < 10; round++) {
+      const { id } = await startAttempt(db, { quizId, reservationCode: `${run}-again-${round}`, lastName: "Ruiz" });
+      for (const { id: questionId, options } of (await getAttempt(db, id))?.questions ?? []) {
+        await saveAnswer(db, id, questionId, [options.find((option) => !option.isCorrect)?.id ?? ""]);
+      }
+      await submitAttempt(db, id, 75);
+
+      const results = await Promise.allSettled(Array.from({ length: 6 }, () => startRetake(db, id)));
+      const [created, ...others] = results.toSorted((a, b) => a.status.localeCompare(b.status));
+      const retakeId = created?.status === "fulfilled" ? created.value : undefined;
+      expect(retakeId).toBeDefined();
+      for (const other of others) {
+        expect(other).toMatchObject({ status: "rejected", reason: { kind: "already_retaken", attemptId: retakeId } });
+      }
     }
   });
 

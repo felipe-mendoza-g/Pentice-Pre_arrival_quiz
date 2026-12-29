@@ -63,9 +63,17 @@ Times in minutes, approximate. Core total: about 4 hours.
 - [x] E3. Second reviewer LLM: reviews the whole bank in one call, to stay under Groq's token limit.
   - Tried first on 8 real banks saved on Dec 29 (90 questions): it disagreed on 4, and the 4 were wrong. It missed
     at least 2 other weak ones. In 26 correct questions with two answers, it dropped none.
-- [~] E1. Retake (only one): repeats failed questions and fills up to 7 with random ones from the reserve.
-- [ ] E2. Notice for guests with an attempt on an old rules version.
-- [ ] E4. Web screen.
+- [x] E1. Retake (only one, for guests who did not pass): repeats failed questions and fills up to 7 with random ones from the reserve.
+
+## Full review before the submission
+
+- [~] Two reviews with a clean context that only report: the whole code, and the compliance with the brief. Pipe chooses
+  what gets fixed.
+
+## Next steps, not built (decided by Pipe, Dec 29)
+
+- E2. Notice for guests with an attempt on an old rules version.
+- E4. Web screen.
 
 ## Submission (no later than Wed Dec 30, 3:00 p.m. Bogota time)
 

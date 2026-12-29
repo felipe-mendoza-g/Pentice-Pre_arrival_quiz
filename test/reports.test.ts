@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Db } from "../src/db/client.ts";
-import { getQuiz, type StoredQuestion } from "../src/db/repo.ts";
+import { saveAnswer, startRetake, submitAttempt } from "../src/attempts.ts";
+import { getAttempt, getQuiz, type StoredQuestion } from "../src/db/repo.ts";
 import { BROKEN, buildTestApp, HARBOR, OPS, PINE } from "./helpers/app.ts";
 import { openTestDb, rulesFrom } from "./helpers/db.ts";
 import { pineCourt } from "./helpers/house-rules.ts";
@@ -159,6 +160,7 @@ describe("GET /reports/guests", () => {
     expect(status).toBe(200);
     expect(body).toEqual({
       attemptId: expect.any(String),
+      attemptNo: 1,
       building: { id: PINE, name: "Pine Court" },
       reservationCode: "PC-3",
       lastName: "Lopez",
@@ -188,6 +190,25 @@ describe("GET /reports/guests", () => {
 
     const questions = (await report()).missedRules.map((rule: { question: string }) => rule.question);
     expect(questions).toEqual([shown[1]?.text, shown[0]?.text]);
+  });
+
+  it("shows the retake once it is submitted, and the first attempt until then", async () => {
+    await takeQuiz({ reservationCode: "AGAIN-1" }, { 6: "all" });
+    const first = (await guestReport("AGAIN-1")).body;
+    const countedBefore = (await mostMissed(PINE)).body;
+    const retakeId = await startRetake(db, first.attemptId);
+    expect((await guestReport("AGAIN-1")).body).toEqual(first);
+
+    for (const question of (await getAttempt(db, retakeId))?.questions ?? []) {
+      const right = question.options.filter((option) => option.isCorrect).map((option) => option.id);
+      await saveAnswer(db, retakeId, question.id, right);
+    }
+    await submitAttempt(db, retakeId, 75);
+    const after = (await guestReport("AGAIN-1")).body;
+    expect(first).toMatchObject({ attemptNo: 1, passed: false });
+    expect(after).toMatchObject({ attemptId: retakeId, attemptNo: 2, passed: true, missedRules: [] });
+    // A guest counts once in the questions that guests miss most.
+    expect((await mostMissed(PINE)).body).toEqual(countedBefore);
   });
 
   it("shows only the guest of this building when two buildings share a reservation code", async () => {

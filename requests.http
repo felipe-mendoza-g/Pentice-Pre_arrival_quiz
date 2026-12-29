@@ -41,6 +41,10 @@ Content-Type: application/json
 ### Guest: submit. It needs all the questions answered.
 POST {{host}}/attempts/{{attempt.response.body.id}}/submit
 
+### Guest: the only retake, only for a submitted attempt that did not pass
+# @name retake
+POST {{host}}/attempts/{{attempt.response.body.id}}/retake
+
 ### Operations: the questions that guests of this building miss most, in its current quiz.
 # For the quiz of earlier rules, add &quizId=
 GET {{host}}/reports/most-missed?building={{building}}

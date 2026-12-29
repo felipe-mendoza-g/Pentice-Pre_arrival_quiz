@@ -40,7 +40,7 @@ describe("a guest takes the quiz of Pine Court", () => {
     const guest = { quizId, reservationCode: "PC-77", lastName: "Gómez" };
     const started = await app.inject({ method: "POST", url: "/attempts", body: guest });
     expect(started.statusCode).toBe(200);
-    const attempt: { id: string; questions: GuestQuestion[] } = started.json();
+    const attempt: { id: string; attemptNo: number; questions: GuestQuestion[] } = started.json();
     expect(attempt.questions).toHaveLength(7);
 
     const quiz = await app.inject({ url: `/quizzes/${quizId}`, headers: OPS });
@@ -90,5 +90,31 @@ describe("a guest takes the quiz of Pine Court", () => {
       409,
       { error: "already_submitted", message: expect.any(String), attemptId: attempt.id },
     ]);
+
+    // The guest takes the only retake: the missed question comes back, without its answer.
+    const retakeUrl = `/attempts/${attempt.id}/retake`;
+    const retaken = await app.inject({ method: "POST", url: retakeUrl });
+    expect([attempt.attemptNo, retaken.statusCode, retaken.json().attemptNo]).toEqual([1, 201, 2]);
+    const retake: typeof attempt = retaken.json();
+    expect(retake.questions.map((question) => question.id)).toContain(last.id);
+    expect(retaken.body).not.toMatch(/"(correctOptionIds|quote|section|score)":/);
+    const onRetake = (questionId: string) =>
+      app.inject({
+        method: "PUT",
+        url: `/attempts/${retake.id}/answers/${questionId}`,
+        body: { optionIds: correctIds(questionId) },
+      });
+    for (const question of retake.questions) expect((await onRetake(question.id)).statusCode).toBe(204);
+    const passed = await app.inject({ method: "POST", url: `/attempts/${retake.id}/submit` });
+    expect(passed.json()).toMatchObject({ attemptNo: 2, finalPct: 100, passed: true });
+
+    // There is no third one, and the first result is still there.
+    const third = await app.inject({ method: "POST", url: retakeUrl });
+    expect([third.statusCode, third.json()]).toEqual([
+      409,
+      { error: "already_retaken", message: expect.any(String), attemptId: retake.id },
+    ]);
+    const firstAgain = await app.inject({ method: "POST", url: `/attempts/${attempt.id}/submit` });
+    expect(firstAgain.json()).toEqual(submitted.json());
   });
 });

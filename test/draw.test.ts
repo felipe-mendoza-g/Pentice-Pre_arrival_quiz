@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { drawFirstAttempt } from "../src/quiz/draw.ts";
+import { drawFirstAttempt, drawRetake } from "../src/quiz/draw.ts";
 
 /** "nmc" is a bank with a normal question, a multi one and a critical one. */
 const bankOf = (kinds: string) =>
@@ -46,5 +46,80 @@ describe("drawFirstAttempt", () => {
   it("does not make a shorter attempt when the bank is too small", () => {
     expect(() => positions("nnnncc")).toThrow("7 questions");
     expect(() => positions("nnnncccc")).toThrow("7 questions");
+  });
+});
+
+describe("drawRetake", () => {
+  /** Draws a retake after missing the questions in these places of the first attempt. */
+  function retake(kinds: string, missedPlaces: number[], random?: () => number) {
+    const bank = bankOf(kinds);
+    const first = drawFirstAttempt(bank);
+    const missed = missedPlaces.map((place) => first[place]).filter((question) => question !== undefined);
+    const drawn = drawRetake(missed, bank.filter((question) => !first.includes(question)), random);
+    return { drawn, missed, right: first.filter((question) => !missed.includes(question)) };
+  }
+  const places = (questions: { position: number }[]) => questions.map((question) => question.position);
+  const criticalIn = (questions: { isCritical: boolean }[]) => questions.filter((question) => question.isCritical).length;
+
+  it("repeats the missed questions and fills with the normal ones of the reserve", () => {
+    // The first attempt has 1 to 5, 9 and 10. The reserve has 6, 7, 8, 11 and 12.
+    const { drawn } = retake("nnnnnnnncccc", [0, 1, 2, 3]);
+    expect(drawn).toHaveLength(7);
+    expect(places(drawn)).toEqual(expect.arrayContaining([1, 2, 3, 4, 6, 7, 8]));
+  });
+
+  it("uses critical questions of the reserve only when the normal ones run out", () => {
+    const { drawn } = retake("nnnnnnnncccc", [0, 1]);
+    expect(places(drawn).slice(0, 5).sort()).toEqual([1, 2, 6, 7, 8]);
+    expect(places(drawn).slice(5).sort()).toEqual([11, 12]);
+  });
+
+  it("counts the missed critical questions in the maximum of 2, and leaves the critical ones at the end", () => {
+    expect(places(retake("nnnnnnnncccc", [5, 6]).drawn).slice(3)).toEqual([9, 10]);
+    const { drawn } = retake("nnnnnnnncccc", [6]);
+    expect(drawn.map((question) => question.isCritical)).toEqual([false, false, false, true, true]);
+    expect(places(drawn)).toContain(10);
+  });
+
+  it("repeats the whole attempt when everything was missed", () => {
+    expect(places(retake("nnnnnnnncccc", [0, 1, 2, 3, 4, 5, 6]).drawn)).toEqual([1, 2, 3, 4, 5, 9, 10]);
+  });
+
+  it("has 5 to 7 questions, no repeats and none already right, with every allowed bank and every set of misses", () => {
+    const banks = ["nnnnnnnnnnn", "nnnnnnnnnnc", "nnnnnnnnncc", "nnnnnnnnccc", "nnnnnnnnnnnn", "nnnnnnnnnncc", "nnnnnnnnnccc", "nnnnnnnncccc"];
+    for (const bank of banks) {
+      for (let misses = 1; misses < 2 ** 7; misses++) {
+        const { drawn, missed, right } = retake(bank, [0, 1, 2, 3, 4, 5, 6].filter((place) => misses & (2 ** place)));
+        expect(drawn.length).toBeGreaterThanOrEqual(5);
+        expect(drawn.length).toBeLessThanOrEqual(7);
+        expect(new Set(drawn).size).toBe(drawn.length);
+        expect(drawn).toEqual(expect.arrayContaining(missed));
+        expect(drawn.filter((question) => right.includes(question))).toEqual([]);
+        expect(criticalIn(drawn)).toBeLessThanOrEqual(2);
+        expect(criticalIn(drawn.slice(0, drawn.length - criticalIn(drawn)))).toBe(0);
+      }
+    }
+  });
+
+  it("chooses at random when the reserve has more than it needs, and the same with the same random numbers", () => {
+    // 5 missed, so 2 of the 5 questions of the reserve.
+    const chosen = (random?: () => number) => places(retake("nnnnnnnnnnnn", [0, 1, 2, 3, 4], random).drawn).slice(5);
+    const sequence = (...numbers: number[]) => () => numbers.shift() ?? 0;
+    expect(chosen(sequence(0.1, 0.2, 0.3, 0.4, 0.5))).toEqual(chosen(sequence(0.1, 0.2, 0.3, 0.4, 0.5)));
+    expect(chosen(sequence(0.1, 0.2, 0.3, 0.4, 0.5))).not.toEqual(chosen(sequence(0.5, 0.4, 0.3, 0.2, 0.1)));
+    const seen = new Set(Array.from({ length: 300 }, () => chosen()).flat());
+    expect([...seen].sort((a, b) => a - b)).toEqual([8, 9, 10, 11, 12]);
+  });
+
+  it("also chooses the critical questions of the reserve at random", () => {
+    const lastPlaces = Array.from({ length: 100 }, () => places(retake("nnnnnnnncccc", [6]).drawn).at(-1));
+    expect([...new Set(lastPlaces)].sort()).toEqual([11, 12]);
+  });
+
+  it("leaves the reserve as it was", () => {
+    const reserve = bankOf("nnnn");
+    const copy = structuredClone(reserve);
+    drawRetake(bankOf("n"), reserve, () => 0);
+    expect(reserve).toEqual(copy);
   });
 });
