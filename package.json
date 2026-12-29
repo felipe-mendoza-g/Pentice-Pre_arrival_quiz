@@ -1,0 +1,29 @@
+{
+  "name": "pre-arrival-quiz",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pre-arrival quiz for short-term rental guests, generated from a building's house rules",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "start": "tsx src/server.ts",
+    "db:migrate": "tsx src/db/migrate.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm run test"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "fastify": "^5.12.10",
+    "openai": "^7.82.1",
+    "pg": "^8.23.1",
+    "tsx": "^4.23.18",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

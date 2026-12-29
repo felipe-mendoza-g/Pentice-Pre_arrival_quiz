@@ -1,0 +1,65 @@
+# Challenge decisions
+
+Made with Pipe on Mon Dec 28, 2026. Claude Code does not change any of them without asking him.
+Each one says who made it and why.
+
+## Deadlines and scope
+
+| Topic | Decision | Who | Why |
+| --- | --- | --- | --- |
+| Window | Do the challenge in this window, without asking for another date | Pipe | Asking for a date could count against him in the process |
+| Time | Base in place Wed Dec 30 at 12:00 noon Bogota time; then details and extras without a hard cutoff; submission no later than 3:00 p.m. Bogota time | Pipe | Arrive calm; the real deadline is 5:10 p.m. |
+| Extras | In this order: retake, notice for guests with old rules, second reviewer LLM, web screen | Pipe | The no-LLM fallback and the per-guest report moved to the core |
+| Bank and critical questions | Move to the core (phases 2 and 5) | Pipe, on Claude's proposal | The pass rule needs the critical questions and each attempt draws its questions from the bank |
+
+## Stack
+
+| Topic | Decision | Who | Why |
+| --- | --- | --- | --- |
+| Language | Node 20+ and TypeScript strict | Brief | It requires it |
+| API, validation, tests | Fastify, Zod, Vitest | Claude, explained to Pipe | Equivalent to FastAPI, Pydantic and pytest, which Pipe knows |
+| Database | Supabase (Postgres); local PGlite if there is no `DATABASE_URL` | Pipe (Supabase); PGlite proposed with no objection | Pipe works with Supabase; PGlite lets everything run without an account |
+| Supabase test | Pending item at the end, no fixed time; work and phase 4 run on PGlite | Pipe (Dec 28) | Not tied to a specific hour |
+| Publishing the rules files | Pipe uploads the two `.md` files himself | Pipe (Dec 28) | He controls what goes public |
+| LLM | Groq on the free tier; OpenAI as a documented alternative | Pipe | The brief asks for a free-tier LLM |
+
+## Quiz and scoring
+
+| Topic | Decision | Who | Why |
+| --- | --- | --- | --- |
+| Reusing the quiz | Same content (hash) reuses the stored bank; if it changes, it is generated and validated again; if that fails, the no-LLM generator builds it from the new rules, and a quiz built from old rules is never used (updated Dec 29); each generation is logged | Pipe | Repeatability and traceability; a guest is never asked about rules that no longer exist |
+| Question types | Single: 1 correct, 1 is marked. Multiple: exactly 2 correct, at most 2 are marked | Pipe | With 3 correct, guessing at random is easy |
+| Mark cap | The screen does not allow marking more than the maximum; the server responds 422 if more arrive | Pipe and Claude | The screen is optional; the server is the real defense |
+| Penalty | No penalty: each correct option marked in a multiple question is worth 2 points | Pipe | With the cap of 2 it is no longer possible to mark everything |
+| Scale | 0 to 4 per question as in the brief; final score also as a percentage | Pipe | Follow the brief and keep it easy to read |
+| Required | All questions required; answers saved one by one | Pipe | If the system goes down, nothing is lost |
+| Partial | Partial credit counts in the score and in the report | Pipe | Reflects what the guest did understand |
+| Pass | 75% and no critical question failed; critical questions at the end of the attempt | Pipe | Failing a single question should not force a retake, failing a critical one should |
+| Bank | About 12 validated questions per rules version (see the bank row below) | Pipe | Allows new questions on a retake |
+| Guest | Booking code + last name; no ID document | Pipe, on Claude's proposal | An ID document is sensitive data the quiz does not need |
+| Language | Everything in English | Pipe | The company is from the US |
+
+## Decided after the agent review (Dec 28, night)
+
+| Topic | Decision | Who | Why |
+| --- | --- | --- | --- |
+| Questions per attempt | 7, from a bank of 12 (5 in reserve) | Pipe, with the two agents | Leaves new questions for a retake and the guest takes less time |
+| First attempt | Always the same 7 questions for everyone, no randomness | Pipe | Reproducibility and a comparable most-failed report |
+| Retake | Only one (extra E1); repeats the failed ones and fills up to 7 with random non-critical questions from the reserve, then with critical ones from the reserve if those run out, never more than 2 critical per attempt (updated Dec 29) | Pipe | Reinforces what was failed without repeating what was right |
+| Critical questions | Decided by code by searching for phrases in the citation (consequences, safety, minors, identity or access); always single answer; at most 2 per attempt, at the end | Pipe, with the two agents | Does not depend on the LLM and can be tested |
+| Time | 4 hours is a guide, not a hard limit; honest TIME SPENT | Pipe | The email says "about 4 hours" |
+| Security | The guest view never includes the correct answers; correct answers are shown only on submit and only for that attempt; random IDs; operations key for operations views and reports; only the configured rules links are accepted; validation of everything that comes in | Pipe asked for security; details proposed by Claude | So the answers are not visible and the API does not give information away |
+| No-LLM fallback | In the core | Pipe, on the adversarial agent's proposal | Without it, new rules with the LLM down give an error, and the brief grades the fallback |
+| Bank | 12 requested, up to 2 extra rounds; minimum 11, topped up with the no-LLM generator from the same rules text if needed; a single retake, never blocked (missed + reserve, at least 5 questions) | Pipe (Dec 28) | With at least 11, and the bank mix decided on Dec 29 (below), the retake is never short |
+
+## Decided before phase 0 (Dec 29)
+
+| Topic | Decision | Who | Why |
+| --- | --- | --- | --- |
+| Bank mix | At least 8 non-critical questions per bank, topped up with the no-LLM generator if needed; at most 4 critical, extra ones are discarded and logged in `generation_runs` | Pipe (the minimum of 8); the maximum of 4 proposed by Claude, approved by Pipe | The first attempt needs 5 non-critical questions, and the other 3 or more guarantee a retake of at least 5 |
+| Retake fill | Critical questions from the reserve are used when non-critical ones run out, at most 2 critical per attempt | Claude, approved by Pipe | Filling only with non-critical questions could leave a retake of 3 |
+| Failed generation after a rules change | SPEC 7.4: same-content quiz or no-LLM generator, never a quiz from old rules | Claude, approved by Pipe | DECISIONS and SPEC contradicted each other |
+
+## Open
+
+- Skills to install (phase 0, with Pipe's yes).

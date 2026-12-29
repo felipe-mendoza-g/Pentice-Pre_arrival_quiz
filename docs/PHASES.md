@@ -1,0 +1,61 @@
+# Challenge phases
+
+Marks: `[ ]` pending, `[~]` in progress, `[x]` done. Claude Code updates this file.
+Times in minutes, approximate. Core total: about 4 hours.
+
+## Before building
+
+- [x] **P. Plan review**: done on the night of Dec 28 with a supportive agent and an adversarial
+  agent; Pipe decided the changes and they are already in DECISIONS and SPEC.
+
+## Tuesday Dec 29
+
+- [~] **0. Startup and tools** (15 + skills)
+  - Create the folder structure from `docs/SPEC.md` section 10.
+  - `package.json`, strict tsconfig, Vitest, `.env.example`, `.gitignore` (includes `.env`,
+    `.data/` and `docs/LEARNINGS.md`), `AI_LOG.md`, `TIME_LOG.md`, rules in `data/`.
+  - Look for useful skills with find-skills (writing TypeScript code, REST APIs, tests, code
+    review, project context). Propose a short list to Pipe with what each one is for.
+    **Install only what Pipe approves.**
+  - Pipe creates his Groq key and puts it in his local `.env`. Check Groq's models page and
+    limits page and propose the model.
+  - Pipe publishes the two house-rules `.md` files himself (Gist or raw files) and gives Claude
+    Code the two URLs for `HOUSE_RULES_URLS`. Until then, tests use the local copies in `data/`.
+- [ ] **1. Scoring** (40): `src/scoring.ts` with all the vectors from spec section 6 green.
+- [ ] **2. Schema and validation** (30): `quiz/schema.ts`, `quiz/validate.ts`, `quiz/critical.ts`.
+  Each rule in section 7.3 with its test; a broken fixture does not throw an exception.
+- [ ] **3. LLM and generation** (45): `llm/client.ts` (Groq + fake), `sources/`, `quiz/prompt.ts`,
+  `quiz/generate.ts` with timeout, retries and fallback to a stored quiz with the same hash, and
+  `quiz/deterministic.ts` (no-LLM fallback, core). Timeout tested with a slow fake LLM.
+  Run a real test with Groq here to measure how many questions validation rejects.
+- [ ] **4. Database** (40): migration runs in PGlite (the phase closes with PGlite); reload returns
+  the same attempt; 409 after submitting; `generation_runs` logs every generation.
+- [ ] **5. Bank and draw** (20): `quiz/draw.ts`; fixed first attempt of 7 (5 non-critical + 2
+  critical at the end), questions frozen per attempt.
+- [ ] **6. API and security** (40): routes from section 8, operations key, allowed URL list
+  (section 17) and `requests.http`; `test/flow.test.ts` green.
+
+## Wednesday Dec 30 (base in place at 12:00 noon Bogota time)
+
+- [ ] **7. Reports** (25): most failed (by times shown) and per-guest report.
+- [ ] **8. Real test** (15): Groq against the two URLs without changing code; save an example.
+- [ ] **9. README** (25): HOW TO RUN, ASSUMPTIONS, NOT BUILT, AI LOG, TIME SPENT and the 5 decisions.
+
+## If time allows (in this order)
+
+- [ ] E1. Retake (only one): repeats failed questions and fills up to 7 with random ones from the reserve.
+- [ ] E2. Notice for guests with an attempt on an old rules version.
+- [ ] E3. Second reviewer LLM.
+- [ ] E4. Web screen.
+
+## Submission (no later than Wed Dec 30, 3:00 p.m. Bogota time)
+
+- [ ] Pipe reviews the repo, publishes it on GitHub and replies to Pentice's email. Claude Code
+  does not publish or send anything.
+
+## Pending, no fixed time
+
+- [ ] Connect and test Supabase (run the migration against `DATABASE_URL`, about 15 min). Decided
+  by Pipe on Dec 28: it stays as a pending item at the end, with no fixed time. If it is not done,
+  the README says the app was verified on PGlite and that Supabase only needs `DATABASE_URL`.
+
