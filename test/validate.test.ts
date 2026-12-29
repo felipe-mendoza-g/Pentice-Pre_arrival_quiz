@@ -288,25 +288,44 @@ describe("validateQuestion", () => {
       expect(verdict(repeated, harborLofts, [validQuestion])).toBe("repeated_question");
     });
 
-    it("rejects the same rule with the same answer, even when the wording changes", () => {
-      const reworded = {
+    it.each([
+      ["the same answer in other words", ["6 PM", "7 PM", "9 PM", "10 PM"], 3],
+      ["another answer, because one question would show the answer of the other", ["8:00 AM", "At noon", "7:00 AM", "9:00 AM"], 0],
+    ])("rejects a second question about the same sentence with %s", (_case, options, correct) => {
+      const question = {
         ...validQuestion,
-        text: "At what time do quiet hours begin?",
+        text: "What do the rules say about quiet hours?",
         quote: "Quiet hours are 10:00 PM to 8:00 AM",
-        options: ["6 PM", "7 PM", "9 PM", "10 PM"],
-        correct: [3],
+        options,
+        correct: [correct],
       };
-      expect(verdict(reworded, harborLofts, [validQuestion])).toBe("repeated_question");
+      expect(verdict(question, harborLofts, [validQuestion])).toBe("repeated_question");
     });
 
-    it("ignores the order of the correct options", () => {
-      const reordered = { ...validMultiQuestion, text: "What is forbidden outside?", options: ["Vaping", "Smoking", "Resting", "Talking"], correct: [0, 1] };
-      expect(verdict(reordered, harborLofts, [validMultiQuestion])).toBe("repeated_question");
+    it("rejects a question when only one of its two sentences is already used", () => {
+      const fee: DraftQuestion = {
+        text: "How much is the cleaning fee for smoking?",
+        kind: "single",
+        section: "Smoking",
+        quote: "The cleaning fee for smoking is $300.",
+        options: ["$300", "$200", "$100", "$50"],
+        correct: [0],
+      };
+      const both = {
+        ...validMultiQuestion,
+        quote: "Smoking and vaping are not allowed anywhere in the building, including balconies. The cleaning fee for smoking is $300.",
+      };
+      expect(verdict(both)).toBe("accepted");
+      expect(verdict(fee, harborLofts, [both])).toBe("repeated_question");
+      expect(verdict(both, harborLofts, [fee])).toBe("repeated_question");
     });
 
-    it("accepts the same rule with another answer", () => {
-      const question = { ...otherAnswer, text: "When do quiet hours end?" };
-      expect(verdict(question, harborLofts, [validQuestion])).toBe("accepted");
+    it("rejects the second question about a sentence inside the same LLM answer", () => {
+      const second = { ...validQuestion, text: "When do quiet hours end?", options: otherAnswer.options };
+      const raw = JSON.stringify({ questions: [validQuestion, second] });
+      const { accepted, rejected } = validateLlmOutput(raw, harborLofts);
+      expect(accepted).toHaveLength(1);
+      expect(rejected).toEqual([{ reason: "repeated_question", text: "When do quiet hours end?" }]);
     });
 
     it("accepts another rule with the same answer", () => {

@@ -47,7 +47,9 @@ Times in minutes, approximate. Core total: about 4 hours.
 ## Wednesday Dec 30 (base in place at 12:00 noon Bogota time)
 
 - [x] **7. Reports** (25): most failed (by times shown) and per-guest report.
-- [~] **8. Real test** (15): Groq against the two URLs without changing code; save an example.
+- [x] **8. Real test** (15): Groq against the two URLs without changing code; save an example.
+  - Saved in `docs/EXAMPLE.md`. Harbor Lofts: 11 questions from the LLM. Pine Court: 10 from the LLM and 2 without it,
+    because of Groq's rate limit. Reading the 23 questions showed weak ones, listed at the end of the example.
 - [ ] **9. README** (25): HOW TO RUN, ASSUMPTIONS, NOT BUILT, AI LOG, TIME SPENT and the 5 decisions.
   - Notes to include: the reservation code is not checked against real bookings (no booking data was provided);
     one quiz per reservation and building, taken by the guest who made the booking.

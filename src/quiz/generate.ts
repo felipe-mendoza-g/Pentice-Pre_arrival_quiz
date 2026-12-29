@@ -1,9 +1,7 @@
 import { type LlmClient, LlmError, type LlmPrompt, type LlmReply } from "../llm/client.ts";
 import { addToBank, countCritical, isBankReady, MAX_BANK, MAX_CRITICAL, topUpBank } from "./bank.ts";
 import { deterministicQuestions } from "./deterministic.ts";
-import { findRule } from "./findRule.ts";
 import { buildPrompt, PROMPT_VERSION } from "./prompt.ts";
-import type { DraftQuestion } from "./schema.ts";
 import { type RejectReason, type ValidQuestion, validateLlmOutput } from "./validate.ts";
 
 /** What happened in one generation, saved in generation_runs. */
@@ -146,12 +144,10 @@ async function completeInTime(
   return Promise.race([reply, timeout]);
 }
 
-/** Skips the sentences already in the bank, so that no question shows the answer of another. */
+/** The validation skips the sentences that the bank already uses. */
 function completeWithoutLlm(bank: readonly ValidQuestion[], markdown: string): ValidQuestion[] {
-  const sentenceOf = ({ quote }: DraftQuestion) => findRule(markdown, quote)?.sentence;
-  const usedSentences = new Set(bank.map(sentenceOf));
-  const drafts = deterministicQuestions(markdown).filter((draft) => !usedSentences.has(sentenceOf(draft)));
-  return topUpBank(bank, validateLlmOutput(JSON.stringify({ questions: drafts }), markdown, bank).accepted);
+  const drafts = JSON.stringify({ questions: deterministicQuestions(markdown) });
+  return topUpBank(bank, validateLlmOutput(drafts, markdown, bank).accepted);
 }
 
 function describeOutcome(bank: readonly ValidQuestion[], fromLlm: number): GenerationRun["outcome"] {

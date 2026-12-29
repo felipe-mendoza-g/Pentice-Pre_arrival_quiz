@@ -204,7 +204,7 @@ Required test vectors (`test/scoring.test.ts`):
    non-critical (decided by Pipe, Dec 28 and 29). The bank never goes above 12. If the LLM failed entirely: fallback (7.4).
 7. Save everything in one transaction; record `generation_runs` with what was rejected and why.
 
-### 7.2 Prompt (version `quiz-v2`)
+### 7.2 Prompt (version `quiz-v3`)
 
 System:
 ```
@@ -227,7 +227,8 @@ parking, noise, deposits and fees, visitors, pets, smoking.
 Each question: exactly 4 options. "single" has exactly 1 correct option. "multi" has exactly 2
 correct options. At least 2 questions must be "multi", about any other kind of rule. At least 4 questions must be about rules
 with consequences (ending the stay, towing, tickets, fines), safety, minors, or identity and access;
-those must be "single". Distractors must be plausible and must be
+those must be "single".
+Use each sentence of the rules for only one question. Distractors must be plausible and must be
 clearly wrong according to the rules (for example the value from another rule).
 Do not repeat these questions: {already_accepted_texts}
 
@@ -237,7 +238,7 @@ Schema:
 "correct" holds 0-based indexes into "options".
 ```
 
-Prompt version: `quiz-v2`. Parameters: `response_format: {type: "json_object"}` when the provider supports it,
+Prompt version: `quiz-v3`. Parameters: `response_format: {type: "json_object"}` when the provider supports it,
 `temperature: 0.3`, `reasoning_effort` from `LLM_REASONING_EFFORT` when it is set. Store `prompt_version` in the quiz.
 
 In the extra rounds the prompt asks only for the critical questions still missing (or for none), and only for the
@@ -257,7 +258,8 @@ A question is rejected, with a reason, if:
 - A correct option contains a number (time, amount, quantity) that does not appear in `quote`.
 - A correct option mentions a consequence (towing, a ticket or fine, the end of the stay, losing the refund) that
   the full quoted sentence does not say (decided by Pipe, Dec 29).
-- Question text repeated within the quiz, or the same rule with the same correct answer in other words.
+- Question text repeated within the quiz, or a sentence of the rules that another question of the bank already uses,
+  because one question would show the answer of the other (decided by Pipe, Dec 29).
 - `multi` about a critical rule, because critical questions are always `single` (section 6).
 
 The code sets two fields and ignores what the LLM says about them: `section`, from where the quote is found,
@@ -355,7 +357,7 @@ pre-arrival-quiz/
       critical.ts          flags critical questions and invented consequences
       findRule.ts          finds the section and full sentence of a quote
       text.ts              compares texts and numbers by value, not by spelling
-      prompt.ts            prompt text, version quiz-v2
+      prompt.ts            prompt text, version quiz-v3
       generate.ts          builds the bank: LLM, retries, fallback
       bank.ts              bank limits and mix: 11 to 12 questions, normal and critical
       publish.ts           returns the stored quiz for the same rules, or generates and stores one
@@ -382,6 +384,7 @@ pre-arrival-quiz/
     SPEC.md                this document
     DECISIONS.md           decisions and who made them
     PHASES.md              phases with checkboxes
+    EXAMPLE.md             a real run with both buildings
     LEARNINGS.md           mistakes log (not in the repo, .gitignore)
   requests.http            example requests
   .env.example

@@ -12,6 +12,7 @@ describe("buildPrompt", () => {
     expect(user).toContain("- Be quiet.");
     expect(user).toContain("Write 12 questions.");
     expect(user).toContain('At least 2 questions must be "multi"');
+    expect(user).toContain("Use each sentence of the rules for only one question.");
     expect(user).toContain("At least 4 questions must be about rules");
     expect(user).toContain("Do not repeat these questions: none");
   });

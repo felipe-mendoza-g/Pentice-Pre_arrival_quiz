@@ -1,6 +1,6 @@
 import type { LlmPrompt } from "../llm/client.ts";
 
-export const PROMPT_VERSION = "quiz-v2";
+export const PROMPT_VERSION = "quiz-v3";
 
 const SYSTEM = `You write short pre-arrival quizzes for short-term rental guests.
 Use ONLY the house rules provided. Never use outside knowledge.
@@ -33,7 +33,7 @@ Write ${questions(count)}. Mix sections, prefer rules guests often get wrong: ch
 parking, noise, deposits and fees, visitors, pets, smoking.
 Each question: exactly 4 options. "single" has exactly 1 correct option. "multi" has exactly 2
 correct options. ${multiRequest(multiCount)}${criticalRequest(criticalCount)}
-Distractors must be plausible and must be
+Use each sentence of the rules for only one question. Distractors must be plausible and must be
 clearly wrong according to the rules (for example the value from another rule).
 Do not repeat these questions: ${acceptedTexts.length > 0 ? JSON.stringify(acceptedTexts) : "none"}
 

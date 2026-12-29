@@ -39,7 +39,7 @@ describe("getQuizForRules", () => {
     const quiz = await getQuiz(db, quizId ?? "");
 
     expect(reused).toBe(false);
-    expect(quiz).toMatchObject({ generatedBy: "llm", model: "test-model", promptVersion: "quiz-v2" });
+    expect(quiz).toMatchObject({ generatedBy: "llm", model: "test-model", promptVersion: "quiz-v3" });
     expect(quiz?.questions.map((question) => question.position)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
     for (const [index, draft] of JSON.parse(harborAnswer).questions.entries()) {
       const stored = quiz?.questions[index];

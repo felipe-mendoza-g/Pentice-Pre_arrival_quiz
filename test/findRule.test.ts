@@ -17,7 +17,8 @@ describe("findRule", () => {
 
   it("returns both sentences when a quote joins them", () => {
     const quote = "Residents report noise directly to the concierge, and the first complaint is a written warning. The second ends the stay.";
-    expect(findRule(pineCourt, quote)).toEqual({ section: "Quiet", sentence: normalizeText(quote) });
+    expect(findRule(pineCourt, quote)).toMatchObject({ section: "Quiet", sentence: normalizeText(quote) });
+    expect(findRule(pineCourt, quote)?.sentences).toHaveLength(2);
   });
 
   it("does not join two bullets", () => {

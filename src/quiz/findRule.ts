@@ -3,7 +3,9 @@ import { normalizeText } from "./text.ts";
 
 export interface Rule {
   section: string;
-  /** The full sentence or sentences that contain the quote, normalized. */
+  /** The full sentences that contain the quote, normalized. Almost always one. */
+  sentences: string[];
+  /** The same sentences as one text. */
   sentence: string;
 }
 
@@ -24,8 +26,8 @@ export function findRule(markdown: string, quote: string): Rule | undefined {
     for (const block of splitBlocks(text).map(normalizeText)) {
       const match = pattern.exec(block);
       if (match) {
-        const sentence = sentencesBetween(block, match.index, match.index + match[0].length);
-        return { section: title, sentence };
+        const sentences = sentencesBetween(block, match.index, match.index + match[0].length);
+        return { section: title, sentences, sentence: sentences.join(" ") };
       }
     }
   }
@@ -38,12 +40,12 @@ function wholeWords(text: string): RegExp {
   return new RegExp(`(?<![\\p{L}\\p{N}])${literal}(?![\\p{L}\\p{N}]|[.,:]\\p{N})`, "u");
 }
 
-function sentencesBetween(block: string, start: number, end: number): string {
+function sentencesBetween(block: string, start: number, end: number): string[] {
   let position = 0;
   const touched = splitSentences(block).filter((sentence) => {
     const sentenceStart = position;
     position += sentence.length;
     return sentenceStart < end && position > start;
   });
-  return touched.join("").trim();
+  return touched.map((sentence) => sentence.trim());
 }
