@@ -22,11 +22,12 @@ describe.skipIf(!url)("with a real Postgres", () => {
   });
   afterAll(() => db.close());
 
-  it("stores one quiz when 8 requests generate the same rules at once", async () => {
-    const requests = Array.from({ length: 8 }, (_, index) =>
-      getQuizForRules(db, rulesFrom(rules, `https://example.com/${run}/${index}.md`), undefined),
-    );
-    expect(new Set((await Promise.all(requests)).map((result) => result.quizId)).size).toBe(1);
+  it("stores one quiz per building when 8 requests for 2 buildings generate the same rules at once", async () => {
+    const urls = [`https://example.com/${run}-a.md`, `https://example.com/${run}-b.md`];
+    const requests = [...urls, ...urls, ...urls, ...urls].map((url) => getQuizForRules(db, rulesFrom(rules, url), undefined));
+    const ids = (await Promise.all(requests)).map((result) => result.quizId);
+    expect(new Set(ids).size).toBe(2);
+    expect(ids.map((id) => ids.indexOf(id))).toEqual([0, 1, 0, 1, 0, 1, 0, 1]);
   });
 
   it("keeps one attempt, and a score that matches its answers, when requests arrive at once", async () => {

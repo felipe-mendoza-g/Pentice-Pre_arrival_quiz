@@ -11,10 +11,10 @@ create table if not exists sources (
 );
 create index if not exists sources_by_hash on sources (content_hash);
 
--- A frozen bank of questions for one content.
+-- A frozen bank of questions for one building and one content of its rules.
 create table if not exists quizzes (
   id uuid primary key default gen_random_uuid(),
-  source_id uuid not null references sources (id),
+  source_id uuid not null unique references sources (id),
   strategy text not null default 'mixed_sections',
   model text,
   prompt_version text not null,
@@ -49,9 +49,12 @@ create table if not exists options (
 create table if not exists attempts (
   id uuid primary key default gen_random_uuid(),
   quiz_id uuid not null references quizzes (id),
+  -- The URL of the building's rules. It stays the same when the rules change, and the quiz does not.
+  building_url text not null,
   reservation_code text not null,
   guest_last_name text not null,
-  -- Only the letters and digits of the code: it identifies the reservation. The last name is for the front desk.
+  -- Only the letters and digits of the code. With the building, it identifies the reservation.
+  -- The last name is for the front desk.
   reservation_key text not null check (reservation_key <> ''),
   attempt_no int not null default 1,
   parent_attempt_id uuid references attempts (id),
@@ -66,12 +69,12 @@ create table if not exists attempts (
     status = 'in_progress' or num_nulls(submitted_at, final_score, final_pct, passed) = 0
   )
 );
--- One open attempt per reservation and quiz: a reload returns to the same one.
+-- One open attempt per building and reservation: a reload returns to the same one.
 create unique index if not exists one_open_attempt
-  on attempts (quiz_id, reservation_key) where status = 'in_progress';
--- One first attempt per reservation and quiz, also after submitting it.
+  on attempts (building_url, reservation_key) where status = 'in_progress';
+-- One first attempt per building and reservation, also after submitting it or when the rules change.
 create unique index if not exists one_attempt_per_number
-  on attempts (quiz_id, reservation_key, attempt_no);
+  on attempts (building_url, reservation_key, attempt_no);
 create unique index if not exists one_retake
   on attempts (parent_attempt_id) where parent_attempt_id is not null;
 

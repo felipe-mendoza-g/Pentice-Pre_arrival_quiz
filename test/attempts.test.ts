@@ -6,7 +6,7 @@ import { getAttempt, getQuiz, type StoredQuestion } from "../src/db/repo.ts";
 import { drawFirstAttempt } from "../src/quiz/draw.ts";
 import { getQuizForRules } from "../src/quiz/publish.ts";
 import { countingLlm, openTestDb, rulesFrom } from "./helpers/db.ts";
-import { harborLofts } from "./helpers/house-rules.ts";
+import { harborLofts, pineCourt } from "./helpers/house-rules.ts";
 
 const fixture = readFileSync(new URL("./fixtures/llm-harbor-lofts.json", import.meta.url), "utf8");
 const harborQuestions: { kind: string }[] = JSON.parse(fixture).questions;
@@ -74,6 +74,35 @@ describe("startAttempt", () => {
 
     expect(await startAttempt(db, { ...guest, lastName: "Perez" })).toEqual({ id, status: "in_progress" });
     expect((await getAttempt(db, id))?.lastName).toBe("Lopez");
+  });
+
+  it("gives each building its own attempt when they share a reservation code, also with the same rules", async () => {
+    const guest = newGuest();
+    const { id } = await startAttempt(db, guest);
+    const [copy, other] = [
+      await getQuizForRules(db, rulesFrom(harborLofts, "https://example.com/same-rules.md"), undefined),
+      await getQuizForRules(db, rulesFrom(pineCourt, "https://example.com/pine.md"), undefined),
+    ];
+    const ids = [id];
+    for (const { quizId: otherQuiz } of [copy, other]) {
+      ids.push((await startAttempt(db, { ...guest, quizId: otherQuiz ?? "" })).id);
+    }
+    expect(new Set(ids).size).toBe(3);
+  });
+
+  it("keeps the attempt and its questions when the rules of the building change during the stay", async () => {
+    const guest = newGuest();
+    const { id } = await startAttempt(db, guest);
+    const before = await getAttempt(db, id);
+    const changed = await getQuizForRules(db, rulesFrom(harborLofts.replace("4:00 PM", "5:00 PM")), undefined);
+    const newQuiz = { ...guest, quizId: changed.quizId ?? "" };
+
+    expect(newQuiz.quizId).not.toBe(quizId);
+    expect(await startAttempt(db, newQuiz)).toEqual({ id, status: "in_progress" });
+    expect(await getAttempt(db, id)).toEqual(before);
+    await answerAll(id);
+    await submitAttempt(db, id, PASS);
+    expect(await startAttempt(db, newQuiz)).toEqual({ id, status: "submitted" });
   });
 
   it("creates only one attempt when two requests arrive at once", async () => {
@@ -160,9 +189,9 @@ describe("saveAnswer", () => {
 describe("rules of the attempts table", () => {
   const insert = (code: string, no: number, status: string, parent: string | null = null) =>
     db.query(
-      `insert into attempts (quiz_id, reservation_code, guest_last_name, reservation_key, attempt_no, critical_count, status,
+      `insert into attempts (quiz_id, building_url, reservation_code, guest_last_name, reservation_key, attempt_no, critical_count, status,
          parent_attempt_id, final_score, final_pct, passed, submitted_at)
-       values ($1, $2, 'Diaz', $2, $3, 0, $4, $5, 4, 100, true, now()) returning id`,
+       values ($1, 'https://example.com/rules.md', $2, 'Diaz', $2, $3, 0, $4, $5, 4, 100, true, now()) returning id`,
       [quizId, code, no, status, parent],
     ) as Promise<{ id: string }[]>;
 

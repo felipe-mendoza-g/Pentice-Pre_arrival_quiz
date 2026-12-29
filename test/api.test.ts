@@ -3,7 +3,8 @@ import type { Db } from "../src/db/client.ts";
 import { getQuiz } from "../src/db/repo.ts";
 import { createLlmClient, type LlmClient, LlmError } from "../src/llm/client.ts";
 import { BROKEN_URL, buildTestApp, HARBOR_URL, OPS, PINE_URL, SHORT_URL } from "./helpers/app.ts";
-import { openTestDb } from "./helpers/db.ts";
+import { openTestDb, rulesFrom } from "./helpers/db.ts";
+import { pineCourt } from "./helpers/house-rules.ts";
 
 const FAKE_LLM = {
   provider: "fake" as const,
@@ -92,6 +93,24 @@ describe("simultaneous POST /quizzes", () => {
     expect(first.json()).toMatchObject({ generatedBy: "llm", questionCount: 12 });
     expect(second.json().quizId).toBe(first.json().quizId);
   });
+
+  it("give each building its own quiz when both have the same rules", async () => {
+    const sameRulesDb = await openTestDb();
+    const sameRules = async (url: string) => rulesFrom(pineCourt, url);
+    const sameRulesApp = buildTestApp(sameRulesDb, { fetchRules: sameRules });
+    const urls = [HARBOR_URL, PINE_URL];
+    const created = await Promise.all(
+      urls.map((sourceUrl) => sameRulesApp.inject({ method: "POST", url: "/quizzes", headers: OPS, body: { sourceUrl } })),
+    );
+
+    expect(created[0]?.json().quizId).not.toBe(created[1]?.json().quizId);
+    for (const [index, url] of urls.entries()) {
+      const report = await sameRulesApp.inject({ url: `/reports/most-missed?sourceUrl=${url}`, headers: OPS });
+      expect(report.json()).toMatchObject({ sourceUrl: url, quizId: created[index]?.json().quizId });
+    }
+    await sameRulesApp.close();
+    await sameRulesDb.close();
+  });
 });
 
 describe("POST /attempts", () => {
@@ -121,15 +140,41 @@ describe("names and codes from other languages and devices", () => {
 });
 
 describe("what a guest sees before submitting", () => {
-  it("has only the allowed fields, without the correct answers, the quotes or who took the quiz", async () => {
+  it("says how to pass and which questions are critical", async () => {
+    const { passRule, questions } = await startAttempt();
+    expect(passRule).toBe("75% or more and all critical questions correct");
+    const bank = (await getQuiz(db, quizId))?.questions ?? [];
+    const critical = bank.filter((question) => question.isCritical).map((question) => question.id);
+    for (const question of questions) expect(question.isCritical).toBe(critical.includes(question.id));
+    expect(questions.map((question: { isCritical: boolean }) => question.isCritical)).toContain(true);
+  });
+
+  it("uses the configured threshold in the pass rule", async () => {
+    const body = { quizId, reservationCode: "RULE-1", lastName: "Lopez" };
+    const strictApp = buildTestApp(db, { env: { PASS_THRESHOLD_PCT: "95" } });
+    const { passRule } = (await strictApp.inject({ method: "POST", url: "/attempts", body })).json();
+    expect(passRule).toBe("95% or more and all critical questions correct");
+  });
+
+  it("does not have the correct answers or the quoted rules", async () => {
+    const started = await startAttempt();
+    const bodies = [JSON.stringify(started), (await app.inject(`/attempts/${started.id}`)).body];
+    const bank = (await getQuiz(db, quizId))?.questions ?? [];
+    for (const body of bodies) {
+      expect(body).not.toMatch(/"(correctOptionIds|correct|isCorrect|quote|section|score)":/i);
+      for (const { quote } of bank) expect(body).not.toContain(JSON.stringify(quote).slice(1, -1));
+    }
+  });
+
+  it("has only the allowed fields", async () => {
     const started = await startAttempt();
     const loaded = (await app.inject(`/attempts/${started.id}`)).json();
 
     expect(loaded).toEqual(started);
-    expect(Object.keys(started).sort()).toEqual(["finalPct", "finalScore", "id", "passed", "questions", "status"]);
+    expect(Object.keys(started).sort()).toEqual(["finalPct", "finalScore", "id", "passRule", "passed", "questions", "status"]);
     for (const question of started.questions) {
       expect(Object.keys(question).sort()).toEqual(
-        ["id", "kind", "maxSelections", "options", "position", "selectedOptionIds", "text"],
+        ["id", "isCritical", "kind", "maxSelections", "options", "position", "selectedOptionIds", "text"],
       );
       for (const option of question.options) expect(Object.keys(option).sort()).toEqual(["id", "text"]);
     }

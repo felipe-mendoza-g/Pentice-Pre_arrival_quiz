@@ -29,7 +29,7 @@ export interface StoredQuiz {
   sourceUrl: string;
   model: string | null;
   promptVersion: string;
-  generatedBy: string;
+  generatedBy: GenerationRun["outcome"];
   createdAt: Date;
   questions: StoredQuestion[];
 }
@@ -67,11 +67,12 @@ export interface Attempt {
 
 // Quizzes
 
-/** Until the transaction ends, another one with the same rules waits here. */
-export async function lockRules(tx: Queryable, contentHash: string): Promise<void> {
-  await tx.query("select pg_advisory_xact_lock(hashtext($1))", [contentHash]);
+export async function findQuizBySource(db: Queryable, sourceId: string): Promise<string | undefined> {
+  const rows = await db.query<{ id: string }>("select id from quizzes where source_id = $1", [sourceId]);
+  return rows[0]?.id;
 }
 
+/** From any building. */
 export async function findQuizByContent(db: Queryable, contentHash: string): Promise<string | undefined> {
   const rows = await db.query<{ id: string }>(
     `select q.id from quizzes q join sources s on s.id = q.source_id
@@ -81,6 +82,7 @@ export async function findQuizByContent(db: Queryable, contentHash: string): Pro
   return rows[0]?.id;
 }
 
+/** Until the transaction ends, another one with the same building and rules waits here. */
 export async function saveSource(db: Queryable, rules: FetchedRules): Promise<string> {
   const rows = await db.query<{ id: string }>(
     `insert into sources (url, content_hash, raw_markdown) values ($1, $2, $3)
@@ -95,7 +97,7 @@ export async function saveQuiz(
   tx: Queryable,
   sourceId: string,
   bank: readonly ValidQuestion[],
-  run: GenerationRun,
+  run: Pick<GenerationRun, "model" | "promptVersion" | "outcome">,
 ): Promise<string> {
   const rows = await tx.query<{ id: string }>(
     `insert into quizzes (source_id, model, prompt_version, generated_by) values ($1, $2, $3, $4) returning id`,
@@ -181,22 +183,35 @@ export async function getQuiz(db: Queryable, quizId: string): Promise<StoredQuiz
 
 export async function findLatestAttempt(
   db: Queryable,
-  guest: Guest,
+  buildingUrl: string,
+  reservationCode: string,
 ): Promise<{ id: string; status: AttemptStatus } | undefined> {
   const rows = await db.query<{ id: string; status: AttemptStatus }>(
     `select id, status from attempts
-     where quiz_id = $1 and reservation_key = $2 order by attempt_no desc limit 1`,
-    [guest.quizId, reservationKey(guest.reservationCode)],
+     where building_url = $1 and reservation_key = $2 order by attempt_no desc limit 1`,
+    [buildingUrl, reservationKey(reservationCode)],
   );
   return rows[0];
 }
 
 /** Returns undefined when another request has just created the attempt of this reservation. */
-export async function insertAttempt(tx: Queryable, guest: Guest, criticalCount: number): Promise<string | undefined> {
+export async function insertAttempt(
+  tx: Queryable,
+  buildingUrl: string,
+  guest: Guest,
+  criticalCount: number,
+): Promise<string | undefined> {
   const rows = await tx.query<{ id: string }>(
-    `insert into attempts (quiz_id, reservation_code, guest_last_name, reservation_key, critical_count)
-     values ($1, $2, $3, $4, $5) on conflict do nothing returning id`,
-    [guest.quizId, guest.reservationCode, guest.lastName, reservationKey(guest.reservationCode), criticalCount],
+    `insert into attempts (quiz_id, building_url, reservation_code, guest_last_name, reservation_key, critical_count)
+     values ($1, $2, $3, $4, $5, $6) on conflict do nothing returning id`,
+    [
+      guest.quizId,
+      buildingUrl,
+      guest.reservationCode,
+      guest.lastName,
+      reservationKey(guest.reservationCode),
+      criticalCount,
+    ],
   );
   return rows[0]?.id;
 }

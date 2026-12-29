@@ -105,15 +105,16 @@ options(id uuid pk, question_id uuid fk, position int check between 1 and 4, tex
         is_correct boolean, unique(question_id, position))
 
 -- attempts: one time a guest answers a quiz
-attempts(id uuid pk, quiz_id uuid fk, reservation_code text, guest_last_name text, reservation_key text, attempt_no int, parent_attempt_id uuid null,
+attempts(id uuid pk, quiz_id uuid fk, building_url text, reservation_code text, guest_last_name text, reservation_key text, attempt_no int, parent_attempt_id uuid null,
          status text check in ('in_progress','submitted'), final_score double precision null,
          final_pct double precision null, passed boolean null, started_at timestamptz, submitted_at timestamptz null)
 -- reservation_key: only the letters and digits of the code, in capitals and without accents. It identifies the
--- reservation; the last name is stored for the front desk and is not part of the key (decided by Pipe, Dec 29)
--- only one open attempt per reservation and quiz (reload = same attempt)
-unique index on attempts(quiz_id, reservation_key) where status = 'in_progress'
--- only one first attempt per reservation and quiz, also after submitting it
-unique index on attempts(quiz_id, reservation_key, attempt_no)
+-- reservation inside a building (building_url, the URL of its rules): two buildings can share a code. The last name
+-- is stored for the front desk and is not part of the key (decided by Pipe, Dec 29)
+-- only one open attempt per building and reservation (reload = same attempt)
+unique index on attempts(building_url, reservation_key) where status = 'in_progress'
+-- only one first attempt per building and reservation, also after submitting it or when the rules change
+unique index on attempts(building_url, reservation_key, attempt_no)
 -- a submitted attempt always has submitted_at, final_score, final_pct and passed (check)
 -- only one retake per attempt
 unique index on attempts(parent_attempt_id) where parent_attempt_id is not null
@@ -159,7 +160,7 @@ pct = S / 4 * 100
 - Critical questions (decided by Pipe after the review): they are marked by code in `quiz/critical.ts`, never by the LLM, by searching for phrases in the full sentence of the rules that contains `rule_quote` (which has already passed the verbatim quote validation), so a partial quote cannot hide a critical rule (updated Dec 29). Four groups: consequences ("end(s) the stay", "without a refund", "towed", "ticketed", "fined", "lock change", "assumed to have happened"), safety ("fire", "emergency", "elevator", "glass near the pool"), minors ("under 18", "under 12", "children"), identity or access ("ID", "legal maximum", "only the people named", "do not share"). A normal price ("$18 per night") is not critical. Critical questions are always `single`. At most 2 critical questions per attempt, in the last 2 positions. `test/critical.test.ts` lists the sentences that must come out critical in each building and checks for false positives. The prompt asks for at least 4 questions about critical sentences.
 - N = 7 questions per attempt (decided by Pipe). Bank of 12 per rules version (minimum 11), 4 to 5 in reserve. Bank mix (decided by Pipe, Dec 29): at least 8 non-critical and at most 4 critical. Sum of weights with 7: 9.4872.
 - First attempt (decided by Pipe): always the same 7 for everyone, no randomness: the 5 non-critical questions with the lowest bank positions and then the 2 critical questions with the lowest positions. If the first non-critical `multi` question of the bank comes later, it moves to fifth place, so that every attempt has at least one when the bank does (decided by Pipe, Dec 29). Reproducible and testable without a seed.
-- Retake (decided by Pipe, extra E1): only one per guest and quiz. It repeats the questions missed in the previous attempt and fills up to 7 with random non-critical questions from the reserve; if those run out, it fills with random critical questions from the reserve, never more than 2 critical per attempt, counting the missed ones (updated Dec 29). Critical questions still go last. With a bank of at least 11 and at least 8 non-critical, the retake always has at least 5 questions, so it is never blocked. The draw is frozen in `attempt_questions`, so no seed needs to be stored; in tests the random generator is injected.
+- Retake (decided by Pipe, extra E1): only one per building and reservation. It repeats the questions missed in the previous attempt and fills up to 7 with random non-critical questions from the reserve; if those run out, it fills with random critical questions from the reserve, never more than 2 critical per attempt, counting the missed ones (updated Dec 29). Critical questions still go last. With a bank of at least 11 and at least 8 non-critical, the retake always has at least 5 questions, so it is never blocked. The draw is frozen in `attempt_questions`, so no seed needs to be stored; in tests the random generator is injected.
 - If the bank has 0 or 1 critical questions (this happens with the deterministic fallback on Harbor Lofts), `draw.ts` fills in with non-critical questions and the attempt stores `critical_count`; the README explains it.
 - Critical questions go at the end for two reasons: they weigh more and they also block passing.
 - `scoring.ts` is pure: no I/O, no dates, no randomness.
@@ -187,7 +188,8 @@ Required test vectors (`test/scoring.test.ts`):
 
 1. `fetchRules(url)`: https only, 10 s timeout, 200 KB maximum, text. Redirects are not
    followed. Compute the `sha256` of the content, ignoring blank space at the end. If a published quiz already
-   exists for that hash, from any URL, return it (the LLM is not called).
+   exists for that URL and hash, return it. If another building has a quiz with the same hash, its questions are
+   copied to a new quiz for this building. The LLM is not called in either case (decided by Pipe, Dec 29).
 2. Split the Markdown by `##` headings: a list of `{section, text}`.
 3. Call the LLM (7.2) with a 20 s timeout (`AbortController`). One retry on timeout or 5xx.
 4. Parse the JSON and validate with Zod (shape) and with `validateQuestion` (content, 7.3).
@@ -273,7 +275,7 @@ the 7 drawn questions; the bank is only where they are drawn from (written in AS
 
 A quiz built from old rules is never used, even if generation for the new rules fails (decided by Pipe, Dec 29).
 
-1. Last published quiz for the same `content_hash` (even if from another URL).
+1. Last published quiz for the same `content_hash` (copied when it is from another building).
 2. Deterministic generator `deterministicQuestions(markdown)`: for each sentence with a bold value (`**...**`)
    that contains a number, one question per sentence and never about a sentence already in the bank,
    it builds a `single` question with the sentence blanked out ("Check-in opens at ____."), the correct
@@ -293,14 +295,14 @@ The deterministic generator is part of the core (decided by Pipe, Dec 28): witho
 | `GET /health` | Status and DB mode (supabase or pglite) | |
 | `POST /quizzes` `{sourceUrl?}` (operations key) | Fetches rules (only URLs from `HOUSE_RULES_URLS`; the first one by default), returns the existing quiz for the hash or generates one | 400 invalid URL, 502 could not fetch, 503 no valid quiz |
 | `GET /quizzes/:id` (operations key) | Operations view: questions, options, correct answers, quotes, `generated_by` | 404 |
-| `POST /attempts` `{quizId, reservationCode, lastName}` | Creates an attempt or returns the open one (reload) | 404 quiz |
-|  | If that guest already submitted an attempt for that quiz, responds 409 with the id of the submitted attempt and whether a retake is still available (does not create another first attempt) | |
-| `GET /attempts/:id` | Attempt questions without correct answers, saved answers, status | 404 |
+| `POST /attempts` `{quizId, reservationCode, lastName}` | Creates an attempt or returns the open one of this reservation in the building (reload), also if the rules changed after it started | 404 quiz |
+|  | If that reservation already submitted an attempt in that building, responds 409 with the id of the submitted attempt and whether a retake is still available (does not create another first attempt) | |
+| `GET /attempts/:id` | The rule to pass (`passRule`), the attempt questions with their critical mark and without correct answers or quotes, saved answers, status (decided by Pipe, Dec 29) | 404 |
 | `PUT /attempts/:id/answers/:questionId` `{optionIds}` | Saves or replaces the answer | 409 submitted, 422 option from another question or more marks than `max_selections` |
-| `POST /attempts/:id/submit` | Requires all questions answered (otherwise 422). Grades, freezes and returns score, passed and per-question detail with the correct quote and whether the question was critical (only here, never before submitting; decided by Pipe, Dec 29). Repeating returns the same | 404, 422 |
+| `POST /attempts/:id/submit` | Requires all questions answered (otherwise 422). Grades, freezes and returns score, passed and per-question detail with the correct quote (only here, never before submitting). Repeating returns the same | 404, 422 |
 | `POST /attempts/:id/retake` | New attempt: repeats the missed questions and fills up to 7 from the reserve, non-critical first (section 6); weights by position | 409 if not submitted, if there are no missed questions or if there was already a retake |
-| `GET /reports/most-missed?quizId=` or `?sourceUrl=` | Questions sorted by miss rate: attempts, misses, rate, quoted rule | |
-| `GET /reports/guests?reservationCode=` | For the front desk: last submitted attempt, passed or not, missed rules | 404 |
+| `GET /reports/most-missed?sourceUrl=&quizId=` | For one building (`sourceUrl`, required): questions sorted by miss rate, with times shown, misses, fully right, rate and quoted rule. Only submitted attempts count. It shows the quiz of the rules that the building has now; an older one with its `quizId` | 400 no building, or not in `HOUSE_RULES_URLS`; 404 the building does not have that quiz |
+| `GET /reports/guests?sourceUrl=&reservationCode=` | For the front desk of one building (required): last submitted attempt, last name, passed or not, missed rules | 400 no building or code; 404 nothing submitted |
 
 An id that is not a UUID gets a 400 on every route, and 404 means that the id is valid but nothing has it (decided by
 Pipe, Dec 29). Every error has the shape `{ "error": "code", "message": "..." }`; the 409 of `POST /attempts` also has
@@ -340,7 +342,8 @@ pre-arrival-quiz/
       client.ts            connects to Supabase or PGlite
       migrate.ts           runs the migrations
       migrations/001_init.sql
-      repo.ts              all SQL queries
+      repo.ts              SQL for rules, quizzes and attempts
+      reports.ts           SQL for the two reports
     reservation.ts         recognizes the same reservation code written in another way
     attempts.ts            starts, answers and submits an attempt
     sources/
@@ -534,7 +537,8 @@ Done on the night of Dec 28 (supporting and adversarial agents). Pipe decided th
 
 ## 17. Security (decided by Pipe, Dec 28)
 
-- The guest view (`GET /attempts/:id`) never includes `is_correct` or the quote. The correct answers and the
+- The guest view (`GET /attempts/:id`) never includes `is_correct` or the quote. It does say which questions are
+  critical and the rule to pass (decided by Pipe, Dec 29). The correct answers and the
   quote only appear in the `submit` response, and only for that attempt.
 - IDs as random UUIDs; there are no attempt listings without a key.
 - Header `x-ops-token` with `OPS_TOKEN` on `POST /quizzes`, `GET /quizzes/:id` and `/reports/*`. Without it: 401.

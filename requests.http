@@ -4,14 +4,19 @@
 @host = http://localhost:3000
 # The same value as OPS_TOKEN in .env
 @opsToken = local-ops-key
+# The building: one of the URLs in HOUSE_RULES_URLS
+@building = https://gist.githubusercontent.com/felipe-mendoza-g/c464b717c833d34d9fb8cb9ca7a1d044/raw/31849bbdb9e1f0431c94951f00d029a88cf2f223/house-rules-harbor-lofts.md
 
 ### Is the server running?
 GET {{host}}/health
 
-### Operations: create the quiz of a building, or get the stored one. Without a body it uses the first URL.
+### Operations: create the quiz of a building, or get the stored one
 # @name quiz
 POST {{host}}/quizzes
 x-ops-token: {{opsToken}}
+Content-Type: application/json
+
+{ "sourceUrl": "{{building}}" }
 
 ### Operations: see the full quiz, with the correct answers and the quoted rules
 GET {{host}}/quizzes/{{quiz.response.body.quizId}}
@@ -35,6 +40,15 @@ Content-Type: application/json
 
 ### Guest: submit. It needs all the questions answered.
 POST {{host}}/attempts/{{attempt.response.body.id}}/submit
+
+### Operations: the questions that guests of this building miss most, in its current quiz.
+# For the quiz of earlier rules, add &quizId=
+GET {{host}}/reports/most-missed?sourceUrl={{building}}
+x-ops-token: {{opsToken}}
+
+### Front desk: the latest result of a reservation in this building and the rules to go over at check-in
+GET {{host}}/reports/guests?sourceUrl={{building}}&reservationCode=HB-1042
+x-ops-token: {{opsToken}}
 
 ### Without the key, operations routes answer 401
 GET {{host}}/quizzes/{{quiz.response.body.quizId}}

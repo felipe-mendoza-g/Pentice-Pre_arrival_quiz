@@ -32,16 +32,20 @@ export class AttemptError extends Error {
 
 const MAX_SCORE = 4;
 
-/** Starts the first attempt and freezes its questions, or returns the attempt that this reservation already has. */
+/**
+ * Starts the first attempt and freezes its questions, or returns the attempt that this reservation already has
+ * in the building, also when the rules changed after it started.
+ */
 export async function startAttempt(db: Db, guest: Guest): Promise<{ id: string; status: AttemptStatus }> {
   return db.tx(async (tx) => {
-    const existing = await findLatestAttempt(tx, guest);
+    const quiz = (await getQuiz(tx, guest.quizId)) ?? notFound();
+    const existing = await findLatestAttempt(tx, quiz.sourceUrl, guest.reservationCode);
     if (existing) return existing;
 
-    const quiz = (await getQuiz(tx, guest.quizId)) ?? notFound();
     const questions = drawFirstAttempt(quiz.questions);
-    const id = await insertAttempt(tx, guest, questions.filter((question) => question.isCritical).length);
-    if (!id) return (await findLatestAttempt(tx, guest)) ?? notFound();
+    const criticalCount = questions.filter((question) => question.isCritical).length;
+    const id = await insertAttempt(tx, quiz.sourceUrl, guest, criticalCount);
+    if (!id) return (await findLatestAttempt(tx, quiz.sourceUrl, guest.reservationCode)) ?? notFound();
     const frozen = questions.map((question, index) => ({
       id: question.id,
       position: index + 1,

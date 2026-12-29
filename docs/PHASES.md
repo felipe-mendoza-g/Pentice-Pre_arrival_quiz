@@ -46,11 +46,13 @@ Times in minutes, approximate. Core total: about 4 hours.
 
 ## Wednesday Dec 30 (base in place at 12:00 noon Bogota time)
 
-- [~] **7. Reports** (25): most failed (by times shown) and per-guest report.
-- [ ] **8. Real test** (15): Groq against the two URLs without changing code; save an example.
+- [x] **7. Reports** (25): most failed (by times shown) and per-guest report.
+- [~] **8. Real test** (15): Groq against the two URLs without changing code; save an example.
 - [ ] **9. README** (25): HOW TO RUN, ASSUMPTIONS, NOT BUILT, AI LOG, TIME SPENT and the 5 decisions.
   - Notes to include: the reservation code is not checked against real bookings (no booking data was provided);
-    one quiz per reservation, taken by the guest who made the booking.
+    one quiz per reservation and building, taken by the guest who made the booking.
+  - The most-missed report shows only the current quiz of the building; older quizzes stay reachable by quiz id.
+  - A building is its rules URL, so the URL must stay the same when the rules change (a pinned Gist URL does not).
 
 ## If time allows (in this order)
 

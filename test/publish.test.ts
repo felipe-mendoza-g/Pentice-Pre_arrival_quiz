@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Db } from "../src/db/client.ts";
 import { migrate } from "../src/db/migrate.ts";
-import { getQuiz } from "../src/db/repo.ts";
+import { getQuiz, type StoredQuestion } from "../src/db/repo.ts";
 import { getQuizForRules } from "../src/quiz/publish.ts";
 import { countingLlm, openTestDb, rulesFrom } from "./helpers/db.ts";
 import { harborLofts, pineCourt } from "./helpers/house-rules.ts";
@@ -20,6 +20,11 @@ const lastRun = async () => {
   return runs[0];
 };
 const count = async (table: string) => (await db.query<{ n: number }>(`select count(*)::int as n from ${table}`))[0]?.n;
+
+const withoutIds = ({ id: _id, options, ...question }: StoredQuestion) => ({
+  ...question,
+  options: options.map(({ text, isCorrect }) => ({ text, isCorrect })),
+});
 
 describe("migrate", () => {
   it("can run again without errors", async () => {
@@ -56,14 +61,26 @@ describe("getQuizForRules", () => {
     });
   });
 
-  it("returns the stored quiz for the same content, also from another URL, without using the LLM", async () => {
+  it("returns the stored quiz for the same building and content, without using the LLM", async () => {
+    const { llm, calls } = countingLlm(harborAnswer);
+    const first = await getQuizForRules(db, rulesFrom(harborLofts), llm);
+
+    expect(await getQuizForRules(db, rulesFrom(harborLofts), llm)).toEqual({ quizId: first.quizId, reused: true });
+    expect(calls()).toBe(0);
+  });
+
+  it("copies the bank for another building with the same rules, without using the LLM", async () => {
     const { llm, calls } = countingLlm(harborAnswer);
     const first = await getQuizForRules(db, rulesFrom(harborLofts), llm);
     const runs = await count("generation_runs");
-    const second = await getQuizForRules(db, rulesFrom(harborLofts, "https://example.com/copy.md"), llm);
+    const url = "https://example.com/copy.md";
+    const second = await getQuizForRules(db, rulesFrom(harborLofts, url), llm);
 
-    expect(first.reused && second.reused).toBe(true);
-    expect(second.quizId).toBe(first.quizId);
+    expect(second.reused).toBe(true);
+    expect(second.quizId).not.toBe(first.quizId);
+    const [original, copy] = [await getQuiz(db, first.quizId ?? ""), await getQuiz(db, second.quizId ?? "")];
+    expect(copy).toMatchObject({ sourceUrl: url, generatedBy: original?.generatedBy, model: original?.model });
+    expect(copy?.questions.map(withoutIds)).toEqual(original?.questions.map(withoutIds));
     expect(calls()).toBe(0);
     expect(await count("generation_runs")).toBe(runs);
   });
@@ -114,10 +131,8 @@ describe("getQuizForRules", () => {
   it("stores only one quiz when two requests generate the same rules at once", async () => {
     const quizzes = (await count("quizzes")) ?? 0;
     const runs = (await count("generation_runs")) ?? 0;
-    const results = await Promise.all([
-      getQuizForRules(db, rulesFrom(pineCourt), undefined),
-      getQuizForRules(db, rulesFrom(pineCourt, "https://example.com/pine-copy.md"), undefined),
-    ]);
+    const rules = rulesFrom(pineCourt);
+    const results = await Promise.all([getQuizForRules(db, rules, undefined), getQuizForRules(db, rules, undefined)]);
 
     expect(results[0]?.quizId).toBe(results[1]?.quizId);
     expect(results.map((result) => result.reused).sort()).toEqual([false, true]);

@@ -5,6 +5,7 @@ import { saveAnswer, startAttempt, submitAttempt } from "../attempts.ts";
 import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
 import { type Attempt, getAttempt, getQuiz } from "../db/repo.ts";
+import { getGuestReport, getMostMissed } from "../db/reports.ts";
 import type { LlmClient } from "../llm/client.ts";
 import { getQuizForRules, type PublishedQuiz } from "../quiz/publish.ts";
 import { reservationKey } from "../reservation.ts";
@@ -30,11 +31,8 @@ const shortText = z
   .min(1, "must not be blank")
   .max(100, "must have at most 100 characters")
   .regex(/^[^\p{Cc}\p{Surrogate}]*$/u, "must not have control characters");
-const guestBody = z.strictObject({
-  quizId: id,
-  reservationCode: shortText.refine((code) => reservationKey(code) !== "", "must have letters or digits"),
-  lastName: shortText,
-});
+const reservationCode = shortText.refine((code) => reservationKey(code) !== "", "must have letters or digits");
+const guestBody = z.strictObject({ quizId: id, reservationCode, lastName: shortText });
 
 export function registerRoutes(app: FastifyInstance, services: Services): void {
   const { db, config } = services;
@@ -48,6 +46,7 @@ export function registerRoutes(app: FastifyInstance, services: Services): void {
   app.register(async (operations) => {
     operations.addHook("onRequest", async (request) => checkOpsKey(request, config.opsToken));
     registerOperationsRoutes(operations, services);
+    registerReportRoutes(operations, services);
   });
 }
 
@@ -58,11 +57,11 @@ function registerGuestRoutes(app: FastifyInstance, db: Db, passThresholdPct: num
       const message = "This reservation already submitted the quiz";
       throw new ApiError(409, "already_submitted", message, { attemptId: attempt.id });
     }
-    return toGuestView(await findAttempt(db, attempt.id));
+    return toGuestView(await findAttempt(db, attempt.id), passThresholdPct);
   });
 
   app.get("/attempts/:id", async (request) => {
-    return toGuestView(await findAttempt(db, idParams.parse(request.params).id));
+    return toGuestView(await findAttempt(db, idParams.parse(request.params).id), passThresholdPct);
   });
 
   app.put("/attempts/:id/answers/:questionId", async (request, reply) => {
@@ -72,25 +71,29 @@ function registerGuestRoutes(app: FastifyInstance, db: Db, passThresholdPct: num
   });
 
   app.post("/attempts/:id/submit", async (request) => {
-    return toResultView(await submitAttempt(db, idParams.parse(request.params).id, passThresholdPct));
+    const attempt = await submitAttempt(db, idParams.parse(request.params).id, passThresholdPct);
+    return toResultView(attempt, passThresholdPct);
   });
 }
 
-function registerOperationsRoutes(app: FastifyInstance, { config, db, llm, fetchRules }: Services): void {
-  // Only the configured URLs, so that nobody can make the server read other sites or spend the LLM.
-  const quizBody = z.strictObject({
-    sourceUrl: z.enum(config.houseRulesUrls, "must be one of HOUSE_RULES_URLS").default(config.houseRulesUrls[0] ?? ""),
-  });
+/** Only the configured URLs, so that nobody can make the server read other sites or spend the LLM. */
+function configuredUrl(config: Config) {
+  return z.enum(config.houseRulesUrls, "must be one of HOUSE_RULES_URLS");
+}
 
-  // Requests for the same rules at the same time share one generation, which also saves LLM calls.
+function registerOperationsRoutes(app: FastifyInstance, { config, db, llm, fetchRules }: Services): void {
+  const quizBody = z.strictObject({ sourceUrl: configuredUrl(config).default(config.houseRulesUrls[0] ?? "") });
+
+  // Requests for the same quiz at the same time share one generation, which also saves LLM calls.
   const inProgress = new Map<string, Promise<PublishedQuiz>>();
   function publishOnce(rules: FetchedRules): Promise<PublishedQuiz> {
-    const running = inProgress.get(rules.contentHash);
+    const key = `${rules.url} ${rules.contentHash}`;
+    const running = inProgress.get(key);
     if (running) return running;
     const started = getQuizForRules(db, rules, llm, { timeoutMs: config.llm.timeoutMs }).finally(() =>
-      inProgress.delete(rules.contentHash),
+      inProgress.delete(key),
     );
-    inProgress.set(rules.contentHash, started);
+    inProgress.set(key, started);
     return started;
   }
 
@@ -103,6 +106,27 @@ function registerOperationsRoutes(app: FastifyInstance, { config, db, llm, fetch
   });
 
   app.get("/quizzes/:id", async (request) => findQuiz(db, idParams.parse(request.params).id));
+}
+
+function registerReportRoutes(app: FastifyInstance, { config, db }: Services): void {
+  // Every report is about one building, because two buildings can use the same reservation code.
+  const sourceUrl = configuredUrl(config);
+  const mostMissedQuery = z.strictObject({ sourceUrl, quizId: id.optional() });
+  const guestReportQuery = z.strictObject({ sourceUrl, reservationCode });
+
+  app.get("/reports/most-missed", async (request) => {
+    const query = mostMissedQuery.parse(request.query);
+    const report = await getMostMissed(db, query.sourceUrl, query.quizId);
+    if (!report) throw new ApiError(404, "not_found", "This building does not have this quiz");
+    return report;
+  });
+
+  app.get("/reports/guests", async (request) => {
+    const query = guestReportQuery.parse(request.query);
+    const report = await getGuestReport(db, query.sourceUrl, query.reservationCode);
+    if (!report) throw new ApiError(404, "not_found", "This reservation has not submitted a quiz in this building");
+    return report;
+  });
 }
 
 async function findAttempt(db: Db, attemptId: string): Promise<Attempt> {

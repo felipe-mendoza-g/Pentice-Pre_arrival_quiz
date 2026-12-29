@@ -1,12 +1,14 @@
 import type { Attempt } from "../db/repo.ts";
 
 /**
- * What a guest sees while answering. Every field is written out one by one: a new column in the database is
- * not shown by accident, and the correct answers and the quotes stay out.
+ * What a guest sees while answering, with the rule to pass and which questions are critical. Every field is
+ * written out one by one: a new column in the database is not shown by accident, and the correct answers and
+ * the quotes stay out.
  */
-export function toGuestView(attempt: Attempt) {
+export function toGuestView(attempt: Attempt, passThresholdPct: number) {
   return {
     id: attempt.id,
+    passRule: `${passThresholdPct}% or more and all critical questions correct`,
     status: attempt.status,
     finalScore: attempt.finalScore,
     finalPct: attempt.finalPct,
@@ -17,6 +19,7 @@ export function toGuestView(attempt: Attempt) {
       text: question.text,
       kind: question.kind,
       maxSelections: question.maxSelections,
+      isCritical: question.isCritical,
       options: question.options.map(({ id, text }) => ({ id, text })),
       selectedOptionIds: question.selectedOptionIds,
     })),
@@ -24,16 +27,14 @@ export function toGuestView(attempt: Attempt) {
 }
 
 /**
- * What a guest sees after submitting: also the score, the correct answers and the rule of each question, and
- * which ones were critical, because missing one of those fails the quiz with any score.
+ * What a guest sees after submitting: also the score, the correct answers and the rule of each question.
  */
-export function toResultView(attempt: Attempt) {
-  const view = toGuestView(attempt);
+export function toResultView(attempt: Attempt, passThresholdPct: number) {
+  const view = toGuestView(attempt, passThresholdPct);
   return {
     ...view,
     questions: attempt.questions.map((question, index) => ({
       ...view.questions[index],
-      isCritical: question.isCritical,
       score: question.score,
       correctOptionIds: question.options.filter((option) => option.isCorrect).map((option) => option.id),
       section: question.section,
