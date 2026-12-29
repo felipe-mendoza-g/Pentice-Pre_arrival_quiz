@@ -60,8 +60,10 @@ Each one says who made it and why.
 | Retake fill | Critical questions from the reserve are used when non-critical ones run out, at most 2 critical per attempt | Claude, approved by Pipe | Filling only with non-critical questions could leave a retake of 3 |
 | Failed generation after a rules change | SPEC 7.4: same-content quiz or no-LLM generator, never a quiz from old rules | Claude, approved by Pipe | DECISIONS and SPEC contradicted each other |
 | LLM model | `openai/gpt-oss-120b` on Groq, set in `LLM_MODEL`, never in the code | Claude, approved by Pipe | Production model with no shutdown date listed on Dec 29; supports strict JSON schema output |
-| Skill `mcollina/skills/fastify-best-practices` | Approved, not installed yet | Claude, approved by Pipe | Guidance for the API: routes, validation, errors and tests with `inject()` (phase 6) |
-| Skill `antfu/skills/vitest` | Approved, not installed yet | Claude, approved by Pipe | Guidance for writing the tests (from phase 1) |
+| Skill `mcollina/skills/fastify-best-practices` | Approved and installed in `.claude/skills/` | Claude, approved by Pipe | Guidance for the API: routes, validation, errors and tests with `inject()` (phase 6) |
+| Skill `antfu/skills/vitest` | Approved and installed in `.claude/skills/` | Claude, approved by Pipe | Guidance for writing the tests (from phase 1) |
+| Commits and pushes | Claude commits and pushes to its `claude/` branch at the end of each phase, after Pipe's ok at the pause; never to `main` without asking | Pipe | Work is saved per phase and Pipe controls `main` |
+| `docs/LEARNINGS.md` | Stays in the repo while it is private; removed from the whole git history before publishing | Claude, approved by Pipe | Cloud sessions start from a fresh clone and need the file |
 | Graphify | Not used | Pipe | Not needed for this project |
 
 ## Open

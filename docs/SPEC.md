@@ -55,7 +55,7 @@ A Node/TypeScript service that:
 
 | Piece | Choice | Why |
 | --- | --- | --- |
-| Runtime | Node 20+ and TypeScript `strict` | Required by the brief |
+| Runtime | Node 22.12+ and TypeScript `strict` | The brief requires Node and TypeScript; the minimum version comes from the `openai` and Vitest packages |
 | Dev execution | `tsx` | Runs TS without a build step |
 | API | Fastify | Built-in schema validation and `inject()` for tests without opening a port |
 | Validation | Zod | Same schema for LLM output and HTTP bodies |
@@ -451,7 +451,7 @@ was left out because of time.
 | --- | --- | --- |
 | Window | Decided (Dec 28) | This window; due Wed Dec 30 5:10 p.m. |
 | Submission time | Decided by Pipe (Dec 28) | Base in place on Wed Dec 30 at 12:00 noon; after that only details and extras; sent no later than 3:00 p.m. |
-| Language and API | Decided | Node 20+, TypeScript strict, Fastify, Zod, Vitest |
+| Language and API | Decided | Node 22.12+, TypeScript strict, Fastify, Zod, Vitest |
 | Database | Decided by Pipe: Supabase; local PGlite proposed without objection | Check with the adversarial review |
 | LLM | Decided by Pipe (Dec 28) | Groq free tier; OpenAI as an alternative in the README |
 | Subtraction in multi | Decided by Pipe (Dec 28) | No subtraction; cap of 2 marks on screen and on the server |
