@@ -1,0 +1,25 @@
+{
+  "questions": [
+    {
+      "text": "When do quiet hours start?",
+      "kind": "single",
+      "section": "Noise",
+      "quote": "Quiet hours are 10:00 PM to 8:00 AM every day.",
+      "options": [
+        "10:00 PM",
+        "9:00 PM",
+        "11:00 PM",
+        "7:00 PM"
+      ],
+      "correct": [
+        0
+      ]
+    },
+    {
+      "text": "How much does a lost key card cost?",
+      "kind": "single",
+      "section": "Deposits and damages",
+      "quote": "Lost key cards cost $25 each.",
+      "options": [
+        "$25",
+        "$4

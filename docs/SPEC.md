@@ -151,7 +151,7 @@ pct = S / 4 * 100
 
 - Compute in `number`, store `final_score` rounded to 4 decimals and `final_pct` to 1.
 - `passed = pct >= 75 AND no critical question missed` (decided by Pipe, Dec 28), with `pct` rounded to 1 decimal: 74.96% is shown as 75.0% and passes (decided by Pipe, Dec 29). A critical question counts as missed if its score is below 4.
-- Critical questions (decided by Pipe after the review): they are marked by code in `quiz/critical.ts`, never by the LLM, by searching for phrases in `rule_quote` (which has already passed the verbatim quote validation). Four groups: consequences ("end(s) the stay", "without a refund", "towed", "ticketed", "fined", "lock change", "assumed to have happened"), safety ("fire", "emergency", "elevator", "glass near the pool"), minors ("under 18", "under 12", "children"), identity or access ("ID", "legal maximum", "only the people named", "do not share"). A normal price ("$18 per night") is not critical. Critical questions are always `single`. At most 2 critical questions per attempt, in the last 2 positions. `test/critical.test.ts` lists the sentences that must come out critical in each building and checks for false positives. The prompt asks for at least 4 questions about critical sentences.
+- Critical questions (decided by Pipe after the review): they are marked by code in `quiz/critical.ts`, never by the LLM, by searching for phrases in the full sentence of the rules that contains `rule_quote` (which has already passed the verbatim quote validation), so a partial quote cannot hide a critical rule (updated Dec 29). Four groups: consequences ("end(s) the stay", "without a refund", "towed", "ticketed", "fined", "lock change", "assumed to have happened"), safety ("fire", "emergency", "elevator", "glass near the pool"), minors ("under 18", "under 12", "children"), identity or access ("ID", "legal maximum", "only the people named", "do not share"). A normal price ("$18 per night") is not critical. Critical questions are always `single`. At most 2 critical questions per attempt, in the last 2 positions. `test/critical.test.ts` lists the sentences that must come out critical in each building and checks for false positives. The prompt asks for at least 4 questions about critical sentences.
 - N = 7 questions per attempt (decided by Pipe). Bank of 12 per rules version (minimum 11), 4 to 5 in reserve. Bank mix (decided by Pipe, Dec 29): at least 8 non-critical and at most 4 critical. Sum of weights with 7: 9.4872.
 - First attempt (decided by Pipe): always the same 7 for everyone, no randomness: the 5 non-critical questions with the lowest bank positions and then the 2 critical questions with the lowest positions. Reproducible and testable without a seed.
 - Retake (decided by Pipe, extra E1): only one per guest and quiz. It repeats the questions missed in the previous attempt and fills up to 7 with random non-critical questions from the reserve; if those run out, it fills with random critical questions from the reserve, never more than 2 critical per attempt, counting the missed ones (updated Dec 29). Critical questions still go last. With a bank of at least 11 and at least 8 non-critical, the retake always has at least 5 questions, so it is never blocked. The draw is frozen in `attempt_questions`, so no seed needs to be stored; in tests the random generator is injected.
@@ -237,12 +237,17 @@ Prompt version: `quiz-v2`. Parameters: `response_format: {type: "json_object"}` 
 A question is rejected, with a reason, if:
 - It does not pass the Zod schema (types, 4 options, indexes 0 to 3 without repeats).
 - `single` without exactly 1 correct option, or `multi` without exactly 2 correct options (decided by Pipe: maximum 2).
-- Repeated options after normalizing.
+- Repeated options after normalizing, or two options with the same value, such as "10:00 PM" and "10 PM".
 - `quote` has fewer than 20 characters or does not appear in the normalized Markdown
-  (lowercase, no `**`, no backticks, collapsed whitespace, unified quotes and dashes).
-- `section` does not match any `##` heading (normalized comparison).
+  (lowercase, no `**`, no backticks, collapsed whitespace, unified quotes and dashes). Quotation marks
+  around the quote and its final punctuation are ignored. A heading, the introduction before the first `##`,
+  or a word or number cut in half does not count as a quote.
 - A correct option contains a number (time, amount, quantity) that does not appear in `quote`.
-- Question text repeated within the quiz.
+- Question text repeated within the quiz, or the same rule with the same correct answer in other words.
+- `multi` about a critical rule, because critical questions are always `single` (section 6).
+
+The code sets two fields and ignores what the LLM says about them: `section`, from where the quote is found,
+and `is_critical`, from the full sentence that contains the quote (decided by Pipe, Dec 29).
 
 The bank is published with 11 to 12 valid questions (decided by Pipe, Dec 28): 12 are requested, up to 2
 extra rounds fill gaps, and if it is still short the deterministic generator tops it up. It must have at
@@ -325,6 +330,8 @@ pre-arrival-quiz/
       schema.ts            expected shape of the LLM output (Zod)
       validate.ts          rules against invented questions
       critical.ts          flags which questions are critical
+      findRule.ts          finds the section and full sentence of a quote
+      text.ts              compares texts and numbers by value, not by spelling
       prompt.ts            prompt text, version quiz-v2
       generate.ts          builds the bank: LLM, retries, fallback
       deterministic.ts     no-LLM fallback generator
@@ -511,7 +518,7 @@ Done on the night of Dec 28 (supporting and adversarial agents). Pipe decided th
 ## 18. Technical adjustments from the second review (applied Dec 28)
 
 - Critical phrases as word-boundary expressions (`\bID\b`, case-insensitive)
-  on the original quote, not on the normalized text: "id" must not match inside "provided".
+  on the full sentence that contains the quote (updated Dec 29): "id" must not match inside "provided".
   False-positive test with the towels sentence from Pine Court and the door code sentence from
   Harbor Lofts (decide case by case in the test what is expected).
 - `buildApp(config)` so tests build the app with their own configuration; `fetchRules`

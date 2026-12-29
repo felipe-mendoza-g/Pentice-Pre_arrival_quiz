@@ -10,3 +10,6 @@ Tool: Claude Code | Asked: finish the project setup and install the two approved
 
 ## 11:43 - Phase 1 - Scoring
 Tool: Claude Code | Asked: scoring formulas, with tests written by an agent that only saw the spec | Accepted: the formulas; a second agent compared 9,720 score combinations with an independent calculation and found no difference | Changed or rejected: the code compared the exact percentage with 75, so 74.96% was shown as 75.0% and failed; Pipe decided to compare the rounded value. The spec stored weights as `numeric`, which arrives as text and gave a `NaN` score; it is now `double precision`, and scoring rejects weights that are not numbers
+
+## 11:57 - Phase 2 - Validation of the LLM output
+Tool: Claude Code | Asked: check every LLM question against the rules text, with tests written by an agent that only saw the spec | Accepted: one check per rule with a reason for each rejection, and critical questions decided by code | Changed or rejected: the first version passed its tests but accepted a heading or "$25" cut from "$250" as a quote, and rejected good quotes that ended in their own period; a reviewer agent found it by trying 42 realistic questions. Pipe approved four extra rules: critical from the full sentence, section set by code, no near repeats, no two options with the same value

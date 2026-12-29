@@ -66,6 +66,10 @@ Each one says who made it and why.
 | `docs/LEARNINGS.md` | Stays in the repo while it is private; removed from the whole git history before publishing | Claude, approved by Pipe | Cloud sessions start from a fresh clone and need the file |
 | Pass threshold comparison | The percentage rounded to one decimal is compared with 75, so 74.96% is shown as 75.0% and passes; critical questions must still all be correct | Pipe, on Claude's proposal | What the guest sees matches the result |
 | Scores and weights in the database | `double precision`, not `numeric` | Claude, approved by Pipe | `numeric` arrives as text and breaks the scoring math |
+| Critical from the full sentence | A question is critical when the full sentence that contains its quote has a critical phrase | Claude, approved by Pipe | A partial quote such as "Two noise complaints in one stay" hid that the stay ends |
+| Section set by code | The section comes from where the quote is found, not from the LLM | Claude, approved by Pipe | A wrong but existing section was accepted |
+| Near repeats | The same rule with the same correct answer is rejected even if the wording changes | Claude, approved by Pipe | A retake could repeat something the guest already got right |
+| Options with the same value | Options such as "10:00 PM" and "10 PM" in one question are rejected | Claude, approved by Pipe | A guest could be right and score 0 |
 | Graphify | Not used | Pipe | Not needed for this project |
 
 ## Open

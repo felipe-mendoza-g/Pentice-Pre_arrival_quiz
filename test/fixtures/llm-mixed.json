@@ -1,0 +1,171 @@
+{
+  "questions": [
+    {
+      "text": "When do quiet hours start?",
+      "kind": "single",
+      "section": "Noise",
+      "quote": "Quiet hours are 10:00 PM to 8:00 AM every day.",
+      "options": [
+        "10:00 PM",
+        "9:00 PM",
+        "11:00 PM",
+        "7:00 PM"
+      ],
+      "correct": [
+        0
+      ]
+    },
+    {
+      "text": "When does the gym open?",
+      "kind": "single",
+      "section": "Amenities",
+      "quote": "The gym on the ground floor is open 6:00 AM to 11:00 PM with your door code.",
+      "options": [
+        "6:00 AM",
+        "At 6:00 AM sharp",
+        "8:00 AM",
+        "9:00 AM"
+      ],
+      "correct": [
+        0,
+        1
+      ]
+    },
+    {
+      "text": "Which of these are not allowed on a balcony?",
+      "kind": "multi",
+      "section": "Smoking and pets",
+      "quote": "Smoking and vaping are not allowed anywhere in the building, including balconies.",
+      "options": [
+        "Smoking",
+        "Reading",
+        "Vaping",
+        "Having breakfast"
+      ],
+      "correct": [
+        0,
+        2
+      ]
+    },
+    {
+      "text": "Where can you hold a party?",
+      "kind": "single",
+      "section": "Guests and visitors",
+      "quote": "Parties and events are not allowed in any unit or on the roof terrace.",
+      "options": [
+        "Nowhere in the building",
+        "On the roof terrace",
+        "In your unit"
+      ],
+      "correct": [
+        0
+      ]
+    },
+    {
+      "text": "When is street parking free?",
+      "kind": "single",
+      "section": "Parking",
+      "quote": "Street parking is metered from 8:00 AM to 8:00 PM, Monday to Saturday, and free on Sundays.",
+      "options": [
+        "On Sundays",
+        "On Mondays",
+        "on  mondays",
+        "On Fridays"
+      ],
+      "correct": [
+        0
+      ]
+    },
+    {
+      "text": "Which pets can stay?",
+      "kind": "single",
+      "section": "Smoking and pets",
+      "quote": "Pets are not",
+      "options": [
+        "Registered service animals",
+        "Small dogs",
+        "Any cat",
+        "All pets"
+      ],
+      "correct": [
+        0
+      ]
+    },
+    {
+      "text": "Can you have breakfast on the roof?",
+      "kind": "single",
+      "section": "Amenities",
+      "quote": "Breakfast is served on the roof terrace every morning.",
+      "options": [
+        "Yes, every morning",
+        "No, never",
+        "Only on weekends",
+        "Only in summer"
+      ],
+      "correct": [
+        0
+      ]
+    },
+    {
+      "text": "How much is the security deposit?",
+      "kind": "single",
+      "section": "Deposits and damages",
+      "quote": "A $250 security deposit is held on your card at check-in",
+      "options": [
+        "$200",
+        "$100",
+        "$150",
+        "There is no deposit"
+      ],
+      "correct": [
+        0
+      ]
+    },
+    {
+      "text": "What must you not do during a fire alarm?",
+      "kind": "multi",
+      "section": "Emergencies",
+      "quote": "Do not use the elevator during a fire alarm.",
+      "options": [
+        "Use the elevator",
+        "Ride the elevator down",
+        "Use the fire exits",
+        "Leave the building"
+      ],
+      "correct": [
+        0,
+        1
+      ]
+    },
+    {
+      "text": "How much does a lost key card cost?",
+      "kind": "single",
+      "section": "Deposits and damages",
+      "quote": "Lost key cards cost $25 each.",
+      "options": [
+        "$25",
+        "$40",
+        "$18",
+        "Nothing"
+      ],
+      "correct": [
+        0
+      ]
+    },
+    {
+      "text": "When do QUIET hours start?",
+      "kind": "single",
+      "section": "Noise",
+      "quote": "Quiet hours are 10:00 PM to 8:00 AM every day.",
+      "options": [
+        "At 10:00 PM",
+        "At 8:00 PM",
+        "At 6:00 PM",
+        "At noon"
+      ],
+      "correct": [
+        0
+      ]
+    }
+  ]
+}
