@@ -41,6 +41,7 @@ describe("fetchRules", () => {
 
   it.each([
     ["the server answers with an error", textResponse("Not found", "text/plain", 404), "404"],
+    ["the file is not text", textResponse("## Noise\0"), "not a text file"],
     ["the server sends to another URL", textResponse("", "text/plain", 302), "302"],
     ["the link is a web page and not the raw file", textResponse("<html>", "text/html"), "text/html"],
     ["the file is not text", textResponse("PNG", "image/png"), "image/png"],

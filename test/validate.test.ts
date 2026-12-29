@@ -333,6 +333,21 @@ describe("validateQuestion", () => {
     expect(verdict({ ...criticalQuestion, kind: "multi", correct: [0, 1] })).toBe("critical_not_single");
   });
 
+  it("rejects a correct answer with a consequence that the quoted rule does not say, as Groq wrote it", () => {
+    const question = {
+      text: "What is the consequence of parking in a resident's numbered space even for a minute?",
+      kind: "single",
+      section: "Parking",
+      quote: "Do not park in a resident's numbered space even for a minute.",
+      options: ["You will be fined $60", "Your car will be towed", "You will receive a warning", "No consequence"],
+      correct: [1],
+    };
+    const check = validateQuestion(question, pineCourt);
+    expect(check).toEqual({ ok: false, reason: "invented_consequence" });
+    // The same words are fine in a wrong option.
+    expect(validateQuestion({ ...question, options: ["Never", "Your car will be towed", "Yes", "On Mondays"], correct: [0] }, pineCourt).ok).toBe(true);
+  });
+
   it.each([
     ["the start of a critical sentence", "Two noise complaints in one stay", true],
     ["a normal sentence next to a critical one", "Quiet hours are 10:00 PM to 8:00 AM every day.", false],

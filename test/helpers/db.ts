@@ -1,0 +1,28 @@
+import { createHash } from "node:crypto";
+import { type Db, openMemoryDb } from "../../src/db/client.ts";
+import { migrate } from "../../src/db/migrate.ts";
+import type { LlmClient } from "../../src/llm/client.ts";
+
+export async function openTestDb(): Promise<Db> {
+  const db = await openMemoryDb();
+  await migrate(db);
+  return db;
+}
+
+export function rulesFrom(markdown: string, url = "https://example.com/rules.md") {
+  return { url, markdown, contentHash: createHash("sha256").update(markdown.trimEnd()).digest("hex") };
+}
+
+/** Counts its calls, to check that a stored quiz does not use the LLM. */
+export function countingLlm(answer: string): { llm: LlmClient; calls: () => number } {
+  let calls = 0;
+  const llm: LlmClient = {
+    provider: "test",
+    model: "test-model",
+    complete: async () => {
+      calls++;
+      return { text: answer, tokensIn: 100, tokensOut: 200 };
+    },
+  };
+  return { llm, calls: () => calls };
+}

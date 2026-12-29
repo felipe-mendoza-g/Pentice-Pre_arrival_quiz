@@ -33,6 +33,7 @@ export async function fetchRules(
     }
     const markdown = await readLimited(response);
     if (!markdown.trim()) throw new RulesFetchError("The rules file is empty");
+    if (markdown.includes("\0")) throw new RulesFetchError("The rules file is not a text file");
     return { url, markdown, contentHash: hashRules(markdown) };
   } catch (error) {
     if (error instanceof RulesFetchError) throw error;

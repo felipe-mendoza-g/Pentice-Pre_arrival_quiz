@@ -37,9 +37,9 @@ Times in minutes, approximate. Core total: about 4 hours.
     critical limit). All 6 banks valid. Known limit: in at least 2 of the 6 banks the model invented a consequence
     that the quoted rule does not state.
   - Looking up a stored quiz by hash needs the database, so it is done and tested in phase 4.
-- [~] **4. Database** (40): migration runs in PGlite (the phase closes with PGlite); reload returns
+- [x] **4. Database** (40): migration runs in PGlite (the phase closes with PGlite); reload returns
   the same attempt; 409 after submitting; `generation_runs` logs every generation.
-- [ ] **5. Bank and draw** (20): `quiz/draw.ts`; fixed first attempt of 7 (5 non-critical + 2
+- [~] **5. Bank and draw** (20): `quiz/draw.ts`; fixed first attempt of 7 (5 non-critical + 2
   critical at the end), questions frozen per attempt.
 - [ ] **6. API and security** (40): routes from section 8, operations key, allowed URL list
   (section 17) and `requests.http`; `test/flow.test.ts` green.

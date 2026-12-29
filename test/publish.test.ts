@@ -1,0 +1,145 @@
+import { readFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Db } from "../src/db/client.ts";
+import { migrate } from "../src/db/migrate.ts";
+import { getQuiz } from "../src/db/repo.ts";
+import { getQuizForRules } from "../src/quiz/publish.ts";
+import { countingLlm, openTestDb, rulesFrom } from "./helpers/db.ts";
+import { harborLofts, pineCourt } from "./helpers/house-rules.ts";
+
+const harborAnswer = readFileSync(new URL("./fixtures/llm-harbor-lofts.json", import.meta.url), "utf8");
+
+let db: Db;
+beforeAll(async () => {
+  db = await openTestDb();
+});
+afterAll(() => db.close());
+
+const lastRun = async () => {
+  const runs = await db.query<Record<string, unknown>>("select * from generation_runs order by created_at desc limit 1");
+  return runs[0];
+};
+const count = async (table: string) => (await db.query<{ n: number }>(`select count(*)::int as n from ${table}`))[0]?.n;
+
+describe("migrate", () => {
+  it("can run again without errors", async () => {
+    await expect(migrate(db)).resolves.toBeUndefined();
+  });
+});
+
+describe("getQuizForRules", () => {
+  it("stores the generated bank as it was validated", async () => {
+    const { llm } = countingLlm(harborAnswer);
+    const { quizId, reused } = await getQuizForRules(db, rulesFrom(harborLofts), llm);
+    const quiz = await getQuiz(db, quizId ?? "");
+
+    expect(reused).toBe(false);
+    expect(quiz).toMatchObject({ generatedBy: "llm", model: "test-model", promptVersion: "quiz-v2" });
+    expect(quiz?.questions.map((question) => question.position)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    for (const [index, draft] of JSON.parse(harborAnswer).questions.entries()) {
+      const stored = quiz?.questions[index];
+      const correct = stored?.options.filter((option) => option.isCorrect).map((option) => option.text);
+      expect(stored).toMatchObject({ text: draft.text, kind: draft.kind, quote: draft.quote });
+      expect(stored?.maxSelections).toBe(draft.kind === "multi" ? 2 : 1);
+      expect(stored?.options.map((option) => option.text).sort()).toEqual([...draft.options].sort());
+      expect(correct?.sort()).toEqual(draft.correct.map((option: number) => draft.options[option]).sort());
+    }
+    expect(await lastRun()).toMatchObject({
+      quiz_id: quizId,
+      provider: "test",
+      outcome: "llm",
+      from_llm: 12,
+      from_deterministic: 0,
+      rejected: [],
+      tokens_in: 100,
+      tokens_out: 200,
+    });
+  });
+
+  it("returns the stored quiz for the same content, also from another URL, without using the LLM", async () => {
+    const { llm, calls } = countingLlm(harborAnswer);
+    const first = await getQuizForRules(db, rulesFrom(harborLofts), llm);
+    const runs = await count("generation_runs");
+    const second = await getQuizForRules(db, rulesFrom(harborLofts, "https://example.com/copy.md"), llm);
+
+    expect(first.reused && second.reused).toBe(true);
+    expect(second.quizId).toBe(first.quizId);
+    expect(calls()).toBe(0);
+    expect(await count("generation_runs")).toBe(runs);
+  });
+
+  it("records that a URL has these rules now, also when the quiz is reused", async () => {
+    const url = "https://example.com/again.md";
+    await getQuizForRules(db, rulesFrom(harborLofts, url), undefined);
+    const fetchedAt = async () =>
+      (await db.query<{ at: Date }>("select fetched_at as at from sources where url = $1", [url]))[0]?.at.getTime() ?? 0;
+    const first = await fetchedAt();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await getQuizForRules(db, rulesFrom(harborLofts, url), undefined);
+
+    expect(first).toBeGreaterThan(0);
+    expect(await fetchedAt()).toBeGreaterThan(first);
+  });
+
+  it("does not lose the bank when a rejected question has characters that Postgres does not accept", async () => {
+    const questions = [{ text: "Bad \u0000 and \ud83d here" }, ...JSON.parse(harborAnswer).questions];
+    const { llm } = countingLlm(JSON.stringify({ questions }));
+    const { quizId } = await getQuizForRules(db, rulesFrom(`${harborLofts}\nOdd characters.`), llm);
+
+    expect(quizId).toBeDefined();
+    expect((await lastRun())?.rejected).toEqual([{ reason: "invalid_shape", text: "Bad  and  here" }]);
+  });
+
+  it("generates a new quiz when the rules change and leaves the old one as it was", async () => {
+    const old = await getQuizForRules(db, rulesFrom(harborLofts), undefined);
+    const before = await getQuiz(db, old.quizId ?? "");
+    const changed = await getQuizForRules(db, rulesFrom(harborLofts.replace("4:00 PM", "5:00 PM")), undefined);
+
+    expect(changed.reused).toBe(false);
+    expect(changed.quizId).not.toBe(old.quizId);
+    expect(await getQuiz(db, old.quizId ?? "")).toEqual(before);
+  });
+
+  it("logs a generation that failed, with no quiz", async () => {
+    const quizzes = await count("quizzes");
+    const { llm } = countingLlm("not json");
+    const result = await getQuizForRules(db, rulesFrom("## Noise\n\nBe quiet."), llm);
+
+    expect(result).toEqual({ quizId: undefined, reused: false });
+    expect(await count("quizzes")).toBe(quizzes);
+    expect(await lastRun()).toMatchObject({ quiz_id: null, outcome: "failed", from_llm: 0 });
+    expect((await lastRun())?.rejected).toContainEqual({ reason: "invalid_json" });
+  });
+
+  it("stores only one quiz when two requests generate the same rules at once", async () => {
+    const quizzes = (await count("quizzes")) ?? 0;
+    const runs = (await count("generation_runs")) ?? 0;
+    const results = await Promise.all([
+      getQuizForRules(db, rulesFrom(pineCourt), undefined),
+      getQuizForRules(db, rulesFrom(pineCourt, "https://example.com/pine-copy.md"), undefined),
+    ]);
+
+    expect(results[0]?.quizId).toBe(results[1]?.quizId);
+    expect(results.map((result) => result.reused).sort()).toEqual([false, true]);
+    expect(await count("quizzes")).toBe(quizzes + 1);
+    expect(await count("generation_runs")).toBe(runs + 2);
+  });
+
+  it("does not leave the correct option in the place where the LLM wrote it", async () => {
+    const alwaysFirst = JSON.parse(harborAnswer);
+    for (const question of alwaysFirst.questions) {
+      const correct = question.correct.map((index: number) => question.options[index]);
+      const wrong = question.options.filter((option: string) => !correct.includes(option));
+      question.options = [...correct, ...wrong];
+      question.correct = correct.map((_: string, index: number) => index);
+    }
+    const { llm } = countingLlm(JSON.stringify(alwaysFirst));
+    const { quizId } = await getQuizForRules(db, rulesFrom(`${harborLofts}\nNew line.`), llm);
+    const quiz = await getQuiz(db, quizId ?? "");
+    const places = quiz?.questions
+      .filter((question) => question.kind === "single")
+      .map((question) => question.options.findIndex((option) => option.isCorrect));
+
+    expect(new Set(places).size).toBe(4);
+  });
+});

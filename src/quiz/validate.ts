@@ -1,4 +1,4 @@
-import { isCriticalRule } from "./critical.ts";
+import { inventsConsequence, isCriticalRule } from "./critical.ts";
 import { cleanQuote, findRule, type Rule } from "./findRule.ts";
 import { type DraftQuestion, draftQuestionSchema, llmAnswerSchema } from "./schema.ts";
 import { findNumbers, normalizeText, numbersKey, optionKey } from "./text.ts";
@@ -11,6 +11,7 @@ export type RejectReason =
   | "quote_too_short"
   | "quote_not_found"
   | "number_not_in_quote"
+  | "invented_consequence"
   | "critical_not_single"
   | "repeated_question";
 
@@ -50,6 +51,9 @@ export function validateQuestion(
 
   const isCritical = isCriticalRule(rule.sentence);
   if (!numbersAreInQuote(question)) return { ok: false, reason: "number_not_in_quote" };
+  if (correctOptions(question).some((answer) => inventsConsequence(answer, rule.sentence))) {
+    return { ok: false, reason: "invented_consequence" };
+  }
   if (isCritical && question.kind !== "single") return { ok: false, reason: "critical_not_single" };
   if (inBank.some((other) => isSameQuestion(question, rule, other, markdown))) {
     return { ok: false, reason: "repeated_question" };
@@ -111,9 +115,13 @@ function correctOptions({ options, correct }: DraftQuestion): string[] {
   return options.filter((_option, index) => correct.includes(index));
 }
 
+// The null character and half of an emoji: valid in JSON, but Postgres does not store them.
+const NOT_STORABLE = /\0|\p{Surrogate}/gu;
+
 function parseJson(raw: string): { ok: true; value: unknown } | { ok: false } {
   try {
-    return { ok: true, value: JSON.parse(raw) };
+    const value = JSON.parse(raw, (_key, item) => (typeof item === "string" ? item.replace(NOT_STORABLE, "") : item));
+    return { ok: true, value };
   } catch {
     return { ok: false };
   }

@@ -93,7 +93,7 @@ sources(id uuid pk, url text, content_hash text, raw_markdown text, fetched_at t
 
 -- quizzes: a frozen version of the questions for one content
 quizzes(id uuid pk, source_id uuid fk, strategy text, model text, prompt_version text,
-        generated_by text check in ('llm','cache','deterministic'), status text check in ('published'),
+        generated_by text check in ('llm','llm_topped_up','deterministic'), status text check in ('published'),
         created_at timestamptz)
 
 questions(id uuid pk, quiz_id uuid fk, position int, text text, kind text check in ('single','multi'),
@@ -105,11 +105,15 @@ options(id uuid pk, question_id uuid fk, position int check between 1 and 4, tex
         is_correct boolean, unique(question_id, position))
 
 -- attempts: one time a guest answers a quiz
-attempts(id uuid pk, quiz_id uuid fk, reservation_code text, guest_last_name text, attempt_no int, parent_attempt_id uuid null,
+attempts(id uuid pk, quiz_id uuid fk, reservation_code text, guest_last_name text, guest_key text, attempt_no int, parent_attempt_id uuid null,
          status text check in ('in_progress','submitted'), final_score double precision null,
          final_pct double precision null, passed boolean null, started_at timestamptz, submitted_at timestamptz null)
+-- guest_key: code and last name without capitals, spaces or accents, so other spellings are the same guest
 -- only one open attempt per guest and quiz (reload = same attempt)
-unique index on attempts(quiz_id, reservation_code, lower(guest_last_name)) where status = 'in_progress'
+unique index on attempts(quiz_id, guest_key) where status = 'in_progress'
+-- only one first attempt per guest and quiz, also after submitting it
+unique index on attempts(quiz_id, guest_key, attempt_no)
+-- a submitted attempt always has submitted_at, final_score, final_pct and passed (check)
 -- only one retake per attempt
 unique index on attempts(parent_attempt_id) where parent_attempt_id is not null
 -- attempts also stores critical_count int
@@ -124,7 +128,7 @@ answers(attempt_id uuid fk, question_id uuid fk, selected_option_ids uuid[], sco
 -- generation_runs: minimal LLM observability
 generation_runs(id uuid pk, source_id uuid fk, quiz_id uuid null, provider text, model text,
                 prompt_version text, latency_ms int, tokens_in int null, tokens_out int null,
-                outcome text, rejected jsonb, error text null, created_at timestamptz)
+                outcome text, from_llm int, from_deterministic int, rejected jsonb, error text null, created_at timestamptz)
 ```
 
 Rules:
@@ -247,6 +251,8 @@ A question is rejected, with a reason, if:
   around the quote and its final punctuation are ignored. A heading, the introduction before the first `##`,
   or a word or number cut in half does not count as a quote.
 - A correct option contains a number (time, amount, quantity) that does not appear in `quote`.
+- A correct option mentions a consequence (towing, a ticket or fine, the end of the stay, losing the refund) that
+  the full quoted sentence does not say (decided by Pipe, Dec 29).
 - Question text repeated within the quiz, or the same rule with the same correct answer in other words.
 - `multi` about a critical rule, because critical questions are always `single` (section 6).
 
@@ -328,17 +334,21 @@ pre-arrival-quiz/
       migrate.ts           runs the migrations
       migrations/001_init.sql
       repo.ts              all SQL queries
+    guest.ts               recognizes the same guest written in another way
+    attempts.ts            starts, answers and submits an attempt
     sources/
       fetchRules.ts        fetches the Markdown and computes its hash
       sections.ts          splits the Markdown by ## sections
     quiz/
       schema.ts            expected shape of the LLM output (Zod)
       validate.ts          rules against invented questions
-      critical.ts          flags which questions are critical
+      critical.ts          flags critical questions and invented consequences
       findRule.ts          finds the section and full sentence of a quote
       text.ts              compares texts and numbers by value, not by spelling
       prompt.ts            prompt text, version quiz-v2
       generate.ts          builds the bank: LLM, retries, fallback
+      bank.ts              bank limits and mix: 11 to 12 questions, normal and critical
+      publish.ts           returns the stored quiz for the same rules, or generates and stores one
       deterministic.ts     no-LLM fallback generator
       draw.ts              draws N questions from the bank for an attempt (and for the retake)
     llm/
@@ -501,8 +511,11 @@ Done on the night of Dec 28 (supporting and adversarial agents). Pipe decided th
   45 s per generation before moving to the fallback.
 - Database: scores in `double precision`, not `numeric` (avoids them arriving as text);
   `db.tx(fn)` in the adapter for transactions; on Supabase use the session pooler connection string.
-- Concurrency: if two `POST /attempts` arrive at the same time, catch error 23505 and re-read the
-  open attempt. Submission is done with `UPDATE ... WHERE status = 'in_progress' RETURNING`.
+- Concurrency: if two `POST /attempts` arrive at the same time, `ON CONFLICT DO NOTHING` keeps one and the
+  other request re-reads it. Saving an answer and submitting lock the attempt row (`FOR UPDATE`), so an answer
+  cannot change while it is being scored.
+- `test/postgres.test.ts` checks the locks on a real Postgres. It runs only with `TEST_DATABASE_URL`, because
+  PGlite runs one transaction at a time and cannot prove them.
 - Most missed: rate = misses / times the question was shown in submitted attempts; by default
   only first attempts, so retakes do not count twice.
 - `scoring.ts` receives T (total correct options) as a parameter even though today it is always 2, so it

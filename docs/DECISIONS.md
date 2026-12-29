@@ -76,7 +76,10 @@ Each one says who made it and why.
 | Looking up a stored quiz | By content hash only, from any URL | Pipe, on Claude's proposal | The spec also asked for the same URL, which contradicted "Reusing the quiz" |
 | Rules hash | Ignores blank space at the end of the file | Pipe | The Gist removes the final newline, so the same rules had two hashes |
 | Values without LLM | Only bold values with a number are used | Claude, reported to Pipe | "not allowed" and "forbidden" were both right in the same question |
-| Reasoning effort | Optional `LLM_REASONING_EFFORT`; `low` for `openai/gpt-oss-120b` | Claude, to confirm with Pipe | By default the model spent up to 2,552 of its 3,072 output tokens on reasoning and the JSON was cut |
+| Reasoning effort | Optional `LLM_REASONING_EFFORT`; `low` for `openai/gpt-oss-120b` | Claude, reported to Pipe | By default the model spent up to 2,552 of its 3,072 output tokens on reasoning and the JSON was cut |
+| Same guest, other spelling | Capitals, spaces and accents are ignored in the reservation code and the last name; the name is stored as it was typed | Pipe, on Claude's proposal | A guest who failed could change one capital letter and repeat the same 7 questions after seeing the answers |
+| Invented consequences | A question is rejected when its correct answer mentions towing, a ticket or fine, the end of the stay or the refund and the quoted rule does not | Pipe, on Claude's proposal | Groq invented a consequence twice for a rule that states none; other inventions can still pass (extra E3) |
+| Order of the options | Mixed when the quiz is stored, always in the same order for the same text | Claude, reported to Pipe | The LLM wrote the correct option in the same place in 34 of 35 questions for Pine Court |
 | Graphify | Not used | Pipe | Not needed for this project |
 
 ## Open

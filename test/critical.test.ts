@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isCriticalRule } from "../src/quiz/critical.ts";
+import { inventsConsequence, isCriticalRule } from "../src/quiz/critical.ts";
 import { harborLofts, pineCourt, ruleSentences } from "./helpers/house-rules.ts";
 
 const HARBOR_LOFTS_CRITICAL = [
@@ -80,5 +80,32 @@ describe("isCriticalRule", () => {
     ["an empty quote", ""],
   ])("does not mark %s", (_case, quote) => {
     expect(isCriticalRule(quote)).toBe(false);
+  });
+});
+
+describe("inventsConsequence", () => {
+  const numberedSpace = "Do not park in a resident's numbered space even for a minute.";
+
+  it.each([
+    ["Your car will be towed", numberedSpace],
+    ["You will be ticketed by the city", numberedSpace],
+    ["You will get a $60 fine", "A missing key costs $60 and forces a lock change."],
+    ["Your stay ends immediately", "The first noise complaint is a written warning."],
+    ["You are evicted", "The first noise complaint is a written warning."],
+    ["You leave without a refund", "The second complaint ends the stay."],
+  ])("finds %j when the rule does not say it", (answer, rule) => {
+    expect(inventsConsequence(answer, rule)).toBe(true);
+  });
+
+  it.each([
+    ["The car is towed", "A car parked in the garage without a booking is towed at the owner's expense."],
+    ["You get a ticket", "Without a permit it is ticketed by the city."],
+    ["You can be fined by the city", "Without a permit it is ticketed by the city."],
+    ["The end of your stay, with no refund", "Two noise complaints in one stay end the stay without a refund."],
+    ["You are asked to leave, ending the stay", "The second complaint ends the stay."],
+    ["You must define the end time", "Quiet hours end at 8:00 AM."],
+    ["Bags go to the shed", numberedSpace],
+  ])("accepts %j when the rule says it or it is not a consequence", (answer, rule) => {
+    expect(inventsConsequence(answer, rule)).toBe(false);
   });
 });

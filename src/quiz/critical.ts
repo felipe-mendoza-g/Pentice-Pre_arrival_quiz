@@ -28,3 +28,16 @@ const CRITICAL_PHRASES = [
 export function isCriticalRule(rule: string): boolean {
   return CRITICAL_PHRASES.some((phrase) => phrase.test(rule));
 }
+
+/** Consequences that an answer cannot mention unless the rule does too. A ticket and a fine count as the same. */
+const CONSEQUENCES = [
+  /\btow(s|ed|ing)?\b/i,
+  /\b(ticket(s|ed)?|fine[sd]?)\b/i,
+  /\bevict|\bend(s|ed|ing)?\b.*\bstay\b|\bstay\b.*\bend(s|ed)?\b/i,
+  /\brefund/i,
+];
+
+/** True for "Your car will be towed" when the rule only says "Do not park in a numbered space". */
+export function inventsConsequence(answer: string, rule: string): boolean {
+  return CONSEQUENCES.some((consequence) => consequence.test(answer) && !consequence.test(rule));
+}
