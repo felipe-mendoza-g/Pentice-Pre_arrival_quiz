@@ -50,7 +50,7 @@ Times in minutes, approximate. Core total: about 4 hours.
 - [x] **8. Real test** (15): Groq against the two URLs without changing code; save an example.
   - Saved in `docs/EXAMPLE.md`. Harbor Lofts: 11 questions from the LLM. Pine Court: 10 from the LLM and 2 without it,
     because of Groq's rate limit. Reading the 23 questions showed weak ones, listed at the end of the example.
-- [~] **9. README** (25): HOW TO RUN, ASSUMPTIONS, NOT BUILT, AI LOG, TIME SPENT and the 5 decisions.
+- [x] **9. README** (25): HOW TO RUN, ASSUMPTIONS, NOT BUILT, AI LOG, TIME SPENT and the 5 decisions.
   - Notes to include: the reservation code is not checked against real bookings (no booking data was provided);
     one quiz per reservation and building, taken by the guest who made the booking.
   - The most-missed report shows only the current quiz of the building; older quizzes stay reachable by quiz id.
@@ -60,7 +60,7 @@ Times in minutes, approximate. Core total: about 4 hours.
 
 ## If time allows (in this order)
 
-- [ ] E3. Second reviewer LLM: reviews the whole bank in one call, to stay under Groq's token limit.
+- [~] E3. Second reviewer LLM: reviews the whole bank in one call, to stay under Groq's token limit.
 - [ ] E1. Retake (only one): repeats failed questions and fills up to 7 with random ones from the reserve.
 - [ ] E2. Notice for guests with an attempt on an old rules version.
 - [ ] E4. Web screen.
@@ -72,6 +72,8 @@ Times in minutes, approximate. Core total: about 4 hours.
 
 ## Pending, no fixed time
 
+- [ ] TIME SPENT in the README: Pipe gives the final times before the submission, including the planning of Dec 28
+  (now "TBD") and a review of the 5 h 26 min of build time.
 - [ ] Connect and test Supabase (run the migration against `DATABASE_URL`, about 15 min). Decided
   by Pipe on Dec 28: it stays as a pending item at the end, with no fixed time. If it is not done,
   the README says the app was verified on PGlite and that Supabase only needs `DATABASE_URL`.

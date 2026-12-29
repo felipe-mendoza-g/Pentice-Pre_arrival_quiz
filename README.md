@@ -1,0 +1,269 @@
+# Pre-arrival quiz
+
+A Node.js and TypeScript service that reads a building's house rules from a URL, builds a quiz with an LLM, runs it for a
+guest, scores it, and tells the front desk which rules were misunderstood.
+
+State: the full flow works through a REST API, for the two buildings of the brief, with automated tests. Generation,
+validation, scoring and storage handle failures and are tested. The rest is still a proof of concept: there is no guest
+login, web screen or deployment, and nothing sends the quiz to guests. The validation of the LLM output checks text, not
+meaning, so a weak question can still pass. See [NOT BUILT](#not-built).
+
+## HOW TO RUN
+
+You need Node 22.12 or newer. The example calls also use `curl` and `jq`. No database account is needed.
+
+```bash
+npm install
+```
+
+Create the `.env` file. The names are the same as in `.env.example`, and the key stays empty:
+
+```bash
+cat > .env <<'EOF'
+HOUSE_RULES_URLS=harbor-lofts=https://gist.githubusercontent.com/felipe-mendoza-g/c464b717c833d34d9fb8cb9ca7a1d044/raw/31849bbdb9e1f0431c94951f00d029a88cf2f223/house-rules-harbor-lofts.md,pine-court=https://gist.githubusercontent.com/felipe-mendoza-g/c464b717c833d34d9fb8cb9ca7a1d044/raw/31849bbdb9e1f0431c94951f00d029a88cf2f223/house-rules-pine-court.md
+OPS_TOKEN=local-ops-key
+DATABASE_URL=
+LLM_PROVIDER=openai-compatible
+LLM_BASE_URL=https://api.groq.com/openai/v1
+LLM_API_KEY=
+LLM_MODEL=openai/gpt-oss-120b
+LLM_REASONING_EFFORT=low
+LLM_TIMEOUT_MS=20000
+PASS_THRESHOLD_PCT=75
+PORT=3000
+EOF
+```
+
+- **LLM:** put a Groq key in `LLM_API_KEY`. Without a key, the app starts and builds the quiz without an LLM. `LLM_BASE_URL` and `LLM_MODEL` are needed only with a key.
+- **OpenAI instead of Groq:** change `LLM_BASE_URL` (`https://api.openai.com/v1`), `LLM_API_KEY` and `LLM_MODEL`. Leave `LLM_REASONING_EFFORT` empty if the model does not accept it. The model must accept JSON output and a temperature. This was not tested.
+- **Database:** with `DATABASE_URL` empty, the app uses PGlite, a Postgres that runs inside the process and saves to `.data/`. With a `DATABASE_URL` it uses that Postgres. It was tested on a local Postgres 16, not on Supabase.
+
+Start the server. It creates the tables that are missing.
+
+```bash
+npm run dev
+```
+
+### The full flow
+
+In another terminal, with bash (on macOS, run `bash` first). The guest marks the first option of every question, so the result is probably a fail.
+
+```bash
+API=http://localhost:3000
+OPS_TOKEN=local-ops-key
+BUILDING=harbor-lofts
+RESERVATION=HB-1042
+
+# 1. Operations: create the quiz of the building, or get the stored one
+QUIZ_ID=$(curl -s -X POST "$API/quizzes" -H "x-ops-token: $OPS_TOKEN" \
+  -H "content-type: application/json" -d "{\"building\":\"$BUILDING\"}" | jq -r .quizId)
+echo "Quiz: $QUIZ_ID"
+
+# 2. Guest: start the quiz. Sending it again before submitting returns the same attempt.
+ATTEMPT=$(curl -s -X POST "$API/attempts" -H "content-type: application/json" \
+  -d "{\"quizId\":\"$QUIZ_ID\",\"reservationCode\":\"$RESERVATION\",\"lastName\":\"Lopez\"}")
+ATTEMPT_ID=$(printf '%s' "$ATTEMPT" | jq -r .id)
+printf '%s' "$ATTEMPT" | jq '{passRule, questions: [.questions[] | {text, kind, isCritical}]}'
+
+# 3. Guest: answer each question. Each answer prints 204.
+printf '%s' "$ATTEMPT" | jq -r '.questions[] | "\(.id) \(.options[0].id)"' |
+while read -r QUESTION_ID OPTION_ID; do
+  curl -s -w "%{http_code}\n" -X PUT "$API/attempts/$ATTEMPT_ID/answers/$QUESTION_ID" \
+    -H "content-type: application/json" -d "{\"optionIds\":[\"$OPTION_ID\"]}"
+done
+
+# 4. Guest: submit, and see the score, the correct answers and the quoted rules
+curl -s -X POST "$API/attempts/$ATTEMPT_ID/submit" | jq
+
+# 5. Operations: the most missed questions of the building
+curl -s "$API/reports/most-missed?building=$BUILDING" -H "x-ops-token: $OPS_TOKEN" | jq
+
+# 6. Front desk: the result of this reservation
+curl -s -G "$API/reports/guests" --data-urlencode "building=$BUILDING" \
+  --data-urlencode "reservationCode=$RESERVATION" -H "x-ops-token: $OPS_TOKEN" | jq
+```
+
+To run it again, change `RESERVATION`: a reservation that already submitted gets a 409. For the other building, use
+`BUILDING=pine-court`. A stored quiz is reused, so a quiz built without a key stays after you add one. To build it again
+locally, stop the server and delete `.data/`, which also deletes the attempts.
+
+[`requests.http`](requests.http) has the same calls for the VS Code extension REST Client.
+[`docs/EXAMPLE.md`](docs/EXAMPLE.md) is a real run with both buildings and Groq. It is from before the building ids, so
+its calls use `sourceUrl` where the API now uses `building`.
+
+### Tests
+
+Types and tests. No keys needed:
+
+```bash
+npm run check
+```
+
+Optional, with a real Postgres, to check simultaneous requests. These tests add rows and delete nothing, so use a test
+database:
+
+```bash
+TEST_DATABASE_URL=postgres://user:password@localhost:5432/test_db npm test
+```
+
+### Routes
+
+| Route | Who | What it does |
+| --- | --- | --- |
+| `GET /health` | anyone | Says if the server and its database answer |
+| `POST /quizzes` | operations | Reads the rules of a building and returns the id of its quiz, new or stored |
+| `GET /quizzes/:id` | operations | Full quiz, with correct answers and quoted rules |
+| `POST /attempts` | guest | Starts the quiz, or returns the open attempt of the reservation |
+| `GET /attempts/:id` | guest | Questions and saved answers, without the correct ones |
+| `PUT /attempts/:id/answers/:questionId` | guest | Saves or replaces one answer |
+| `POST /attempts/:id/submit` | guest | Scores and closes the attempt |
+| `GET /reports/most-missed?building=&quizId=` | operations | Questions of one quiz, from most to least missed |
+| `GET /reports/guests?building=&reservationCode=` | operations | Result of one reservation and the rules it missed |
+
+Operations routes need the header `x-ops-token`. Errors are `{ "error": "code", "message": "..." }`.
+
+## HOW IT WORKS
+
+1. Operations ask for the quiz of a building by its id. The server downloads the rules from the configured URL and computes a hash of the content.
+2. If the building already has a quiz for that content, it is returned. If another building has the same content, its questions are copied. In both cases the LLM is not called.
+3. If not, the LLM writes a bank of questions. Code validates each one, and a generator without LLM fills what is missing.
+4. A guest starts an attempt: 7 questions from the bank, the same 7 for everyone, with up to 2 critical ones at the end.
+5. Answers are saved one by one. On submit, the code scores them and the two reports can read the result.
+
+### Data model
+
+| Table | What it is | Can it change? |
+| --- | --- | --- |
+| `sources` | Exact copy of the rules used, per building and content hash | The text, no. The URL and date of the last read, yes |
+| `quizzes`, `questions`, `options` | A bank of 11 or 12 questions for one version of the rules | No |
+| `attempts` | One time that a reservation answers a quiz | Until submitted |
+| `attempt_questions` | The questions, order and weights of one attempt | No |
+| `answers` | Marked options and points per question | Until submitted |
+| `generation_runs` | Log of each generation: model, time, tokens, rejected questions and why | No |
+
+"No" means that no route or function of the app changes it. The database itself does not block a manual change.
+
+**Reload:** an open attempt is found again by building and reservation code, with its saved answers. If the rules changed in
+the meantime, the attempt keeps its questions. After submitting, starting again answers 409 with the id of the attempt,
+and submitting again returns the stored result.
+
+### Scoring
+
+- Single question: 4 points if right, 0 if wrong. Multiple question: exactly 2 correct options, the guest marks 1 or 2, and each correct mark is worth 2 points. There is no penalty for a wrong mark.
+- Weights by position: `1.1^(position - 1)`, so 1.0, 1.1, 1.21, 1.331, 1.4641, 1.6105 and 1.7716. They add up to 9.4872.
+- Final score: `sum(weight * points) / sum(weight)`, from 0 to 4, also shown as a percentage with one decimal.
+- To pass: 75% or more and no critical question missed.
+
+Later questions weigh more, so passing depends on which ones are missed. With 2 critical questions, at positions 6 and 7:
+
+| Fully missed | Score | Passes? |
+| --- | --- | --- |
+| Any one of 1 to 5 | 84.6% to 89.5% | Yes |
+| 1 and 2 (77.9%), 1 and 3, 1 and 4, or 2 and 3 | 75.4% to 77.9% | Yes |
+| Any other two of 1 to 5, such as 4 and 5 (70.5%) | 70.5% to 74.4% | No |
+| Any three or more | 65.1% or less | No |
+| Only 6 or only 7, which are critical | 83.0% or 81.3% | No |
+
+A question is critical when the rule it quotes has a phrase about consequences, safety, minors, or identity and access.
+Code decides this from a list in `src/quiz/critical.ts`, not the LLM. The guest sees from the start which ones are critical.
+
+### What happens with the LLM output
+
+- **Validation, one question at a time:** correct shape, 4 different options, 1 or 2 correct ones according to the kind, a quote that exists in the rules, no number in a correct answer that is missing from the quote, no invented towing, fine, end of stay or lost refund in a correct answer, and no second question about the same sentence. A broken answer is logged and does not stop the quiz.
+- **Bank rules:** 11 or 12 questions, at least 8 non-critical and at most 4 critical.
+- **Limits:** 20 seconds per call and 45 seconds for all of them. A timeout, a connection problem or a 5xx error is retried once. A rate limit is not: the generator without LLM fills what is missing. Up to 3 rounds: the first asks for 12 questions, the others only for what is missing.
+- **Fallback:** if the LLM fails or falls short, a generator without LLM blanks out a bold value of a rule ("Check-in opens at ____.") and uses other bold values as wrong options. Its questions pass the same validation. `generatedBy` says how the quiz was made: `llm`, `llm_topped_up` or `deterministic`. If there are still too few questions, the answer is a 503. A quiz from older rules is not used in its place.
+
+## DECISIONS
+
+1. **A question that the rules do not support:** each question must quote text that exists in the rules; if not, it is dropped and logged, and the gap is filled by another LLM round or by the generator without LLM. This checks the quote, not the meaning, so a wrong question with a real quote can still pass (see the [known limits](#known-limits-of-the-validation)).
+2. **What "passed" means and who sees it:** 75% or more and no critical question missed; front desk staff with the operations key look up a reservation and get a JSON report with the last name, the percentage, passed or not, and the rules missed.
+3. **Retake:** not possible today, a reservation has one attempt and a second one gets a 409; the plan is one retake as a new attempt that leaves the first one as it was.
+4. **What is immutable:** the questions, options and correct answers once the quiz is stored; the chosen questions, their order and weights once an attempt starts; the answers and the score once it is submitted.
+5. **What to do with the most missed questions:** go over those rules at check-in and in the welcome message, and when more than half of the guests miss one, check if the rule or the question is unclear.
+
+The full list, with who decided each one and why, is in [`docs/DECISIONS.md`](docs/DECISIONS.md).
+
+## ASSUMPTIONS
+
+- One quiz per reservation, taken by the guest who made the booking. If the rules change during a stay, there is no second quiz.
+- The reservation code is not checked against real bookings, because no booking data was provided. Any code with letters or digits is accepted. Case, spaces, accents and symbols are ignored, so `hb 1042` is the same as `HB-1042`.
+- The code identifies the guest inside one building. The last name is stored for the front desk and is not checked.
+- A building is its id in `HOUSE_RULES_URLS`. Its rules and its link can change, but changing the id makes a new building.
+- New rules are read when operations call `POST /quizzes`. There is no automatic check. The links in the example `.env` point to a fixed version of each file, so to try new rules, change the link and restart the server.
+- The most-missed report shows the current quiz of the building. Quizzes of earlier rules are available by `quizId`.
+- "5 to 8 questions" is the 7 of an attempt. The bank of 11 or 12 is only where they come from.
+- All questions must be answered before submitting. A multiple question with half of the points counts as half a miss.
+- Questions built without an LLM are all single. A quiz made that way has no multiple question.
+- That generator needs bold values with numbers in the rules. It works with both files of the brief; another file may not have enough.
+- An attempt can have fewer than 2 critical questions if the bank does, and non-critical ones take their place. Without an LLM, the Harbor Lofts quiz has none, so passing depends only on the 75%.
+- Rules files are in English, in Markdown, with `##` sections, as in the brief. The critical phrases come from those two files.
+
+## NOT BUILT
+
+### Next, in this order
+
+| What | Why it was left out | How it would be done |
+| --- | --- | --- |
+| Second LLM that reviews the questions | The checks by code, the tests and the fallback came first | One call for the whole bank, to stay under the token limit of the free tier. It rejects questions with no right option or more than one. Rejected ones are logged and replaced. If the call fails, the bank stays as it is today |
+| One retake | The first attempt and the reports were needed first. The bank already keeps 4 or 5 questions in reserve | `POST /attempts/:id/retake` creates a second attempt linked to the first, with 5 to 7 questions: the missed ones and others from the reserve, never one already answered right. The table already has `attempt_no` and `parent_attempt_id`. The most-missed report would need a filter to count only first attempts |
+| Notice for guests with old rules | A change of rules during a stay should be rare, and the attempt keeps working | Compare the quiz of the attempt with the current one of the building, and add a notice to the guest view and to the front desk report. It would appear only after operations load the new rules |
+| Web screen | Optional in the brief, which accepts documented HTTP calls | One page over the same API that blocks a third mark with `maxSelections` and shows the rule to pass |
+
+### Known limits of the validation
+
+- It does not understand meaning. A question can quote a real rule, have the right numbers and still be wrong. In the [example run](docs/EXAMPLE.md), "When can you request a late check-out without extra charge?" has a "correct" answer that costs $50.
+- Wrong options are not checked against the rules, so one of them can also be right, at least in part. This happened in a critical question of the example run.
+- Only four kinds of invented consequence are detected: towing, a ticket or fine, the end of the stay and a lost refund.
+- Critical rules are found by a list of phrases. A building that words them in another way needs new phrases.
+- Nobody approves a quiz before guests see it. Operations can read it with `GET /quizzes/:id`, but not edit or remove it.
+
+### What production needs
+
+1. **Guest authentication and real bookings.** Today, someone with a quiz id and another guest's code can open that attempt. A signed link per booking would fix it.
+2. **Rate limiting and HTTPS.** The server listens on localhost only, so it also needs a host setting and a deployment.
+3. **A run on Supabase**, with a backup plan and versioned migrations. Today one SQL file creates what is missing, and it does not change existing tables.
+4. **Accounts for staff.** Today operations share one key.
+5. **Observability.** Each generation is already in `generation_runs`, but there is no route, alert or tool such as Langfuse to read it.
+6. **Sending the quiz** to guests before arrival.
+7. **Data retention.** Last names and reservation codes are kept with no end date.
+8. **Different questions per guest.** All guests of a building get the same 7, which makes the report easy to compare but lets them share answers.
+
+## AI LOG
+
+The code was written with Claude Code, one phase at a time. I made or approved the product
+decisions and gave an ok at the end of each phase. A few technical ones were made by the AI and reported to me;
+[`docs/DECISIONS.md`](docs/DECISIONS.md) marks them. For scoring and validation, one agent wrote the tests from the spec without seeing the code. In
+each phase, another agent with a clean context looked for errors. These are the entries where the AI was most wrong:
+
+- **Plan:** it said that a bank of 11 always leaves a retake of at least 5 questions. It could be 3. I required at least 8 non-critical questions per bank.
+- **Scoring:** the code compared the exact percentage with 75, so 74.96% was shown as 75.0% and failed. It now compares the rounded value.
+- **Validation:** the first version passed its tests, but accepted "$25" cut from "$250" as a quote. A reviewer agent found it with 42 realistic questions.
+- **LLM test:** with the default reasoning effort, the model's answer was cut, so the effort is now a setting. Reading the questions one by one also showed an invented "your car will be towed", which led to a new check.
+- **Database:** the tests for simultaneous requests also passed without the locks. There are now optional tests on a real Postgres that check them.
+- **API:** a database error wrote the guest's last name to the log, and two simultaneous requests could store the quiz without LLM and discard the good one. Both were fixed with tests.
+- **Reports:** I asked if an attempt was unique per building. It was unique per version of the quiz, so a change of rules allowed a second quiz. Attempts, quizzes and reports now belong to one building.
+- **Buildings:** the AI identified a building by its URL, so publishing the rules at a new link would have created another building and lost its reservations and reports. I saw it, and each building now has a fixed id.
+
+The full log is in [`AI_LOG.md`](AI_LOG.md).
+
+## TIME SPENT
+
+| Phase | Minutes |
+| --- | --- |
+| Planning, Dec 28 | TBD |
+| 0. Startup and tools | 49 |
+| 1. Scoring | 17 |
+| 2. Schema and validation | 14 |
+| 3. LLM and generation, with a real test | 61 |
+| 4. Database | 94 |
+| 5. Questions of an attempt | 25 |
+| 6. API and security | 19 |
+| 7. Reports | 27 |
+| 8. Real test with both buildings | 20 |
+| Fixed id per building | 8 |
+| 9. README | 12 |
+| **Total** | **TBD** |
+
+Phases 0 to 8 were on Dec 29 and add up to 5 hours 26 minutes, more than the 4 hours of the brief. This is clock time, and
+it includes the wait for my ok in several phases. Start and end times are in [`TIME_LOG.md`](TIME_LOG.md).

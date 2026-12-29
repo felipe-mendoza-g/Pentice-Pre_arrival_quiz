@@ -37,3 +37,6 @@ Tool: Claude Code, `openai/gpt-oss-120b` | Asked: run both buildings from their 
 
 ## 16:35 - Before phase 9 - Fixed id per building
 Tool: Claude Code | Asked: identify each building by a fixed id in the configuration instead of by its URL | Accepted: Pipe's proposal, with the name of the reports taken from the id; tried on the real server with a new link and with new rules | Changed or rejected: the design by the AI used the URL as the identity of a building, so publishing the rules at a new link would have created another building and lost its reservations and reports; Pipe saw it. A reviewer agent changed the code in 18 ways and the tests missed 3 of them, so two tests were made stricter
+
+## 16:47 - Phase 9 - README
+Tool: Claude Code | Asked: a README with the headings of the brief, drafted by an agent that read the documents and the code | Accepted: the structure, and shell steps that were run twice in a clean copy, without a key and with Groq | Changed or rejected: a reviewer agent found that one command failed in the default macOS shell, that the draft said the author had approved every decision when a few technical ones were only reported, and that the plan for the retake left out a change in the most-missed report
