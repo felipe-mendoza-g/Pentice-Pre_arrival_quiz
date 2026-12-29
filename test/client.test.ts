@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { createLlmClient, LlmError } from "../src/llm/client.ts";
 
-const PROMPT = { system: "Return JSON.", user: "Write 12 questions." };
+const PROMPT = { system: "Return JSON.", user: "Write 12 questions.", role: "writer" as const, temperature: 0.3 };
 const never = new AbortController().signal;
 
 let server: Server | undefined;
@@ -24,6 +24,7 @@ async function clientFor(listener: RequestListener, reasoningEffort?: "low") {
     baseUrl: `http://127.0.0.1:${port}/v1`,
     apiKey: "secret-key",
     model: "test-model",
+    reviewModel: "review-model",
     reasoningEffort,
     timeoutMs: 1000,
   });
@@ -38,7 +39,7 @@ const answerStatus = (status: number): RequestListener => (_request, response) =
 
 describe("createLlmClient", () => {
   it("returns nothing without a key, so the app uses the generator without LLM", () => {
-    const llm = { provider: "openai-compatible" as const, baseUrl: undefined, apiKey: undefined, model: undefined, reasoningEffort: undefined, timeoutMs: 1000 };
+    const llm = { provider: "openai-compatible" as const, baseUrl: undefined, apiKey: undefined, model: undefined, reviewModel: undefined, reasoningEffort: undefined, timeoutMs: 1000 };
     expect(createLlmClient(llm)).toBeUndefined();
   });
 
@@ -86,6 +87,26 @@ describe("createLlmClient", () => {
         { role: "user", content: PROMPT.user },
       ],
     });
+  });
+
+  it("sends the model and temperature of the prompt, a seed only when there is one, and never top_p", async () => {
+    const bodies: string[] = [];
+    const client = await clientFor((request, response) => {
+      request.on("data", (chunk) => bodies.push(String(chunk)));
+      request.on("end", () => {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: "{}" } }] }));
+      });
+    });
+
+    await client.complete({ ...PROMPT, role: "reviewer", temperature: 0, seed: 1 }, never);
+    await client.complete(PROMPT, never);
+
+    const [fixed, normal] = bodies.map((body) => JSON.parse(body));
+    expect(fixed).toMatchObject({ model: "review-model", temperature: 0, seed: 1 });
+    expect(normal).toMatchObject({ model: "test-model", temperature: 0.3 });
+    expect(normal).not.toHaveProperty("seed");
+    expect(fixed).not.toHaveProperty("top_p");
   });
 
   it.each([

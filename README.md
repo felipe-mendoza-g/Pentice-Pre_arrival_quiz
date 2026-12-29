@@ -5,8 +5,8 @@ guest, scores it, and tells the front desk which rules were misunderstood.
 
 State: the full flow works through a REST API, for the two buildings of the brief, with automated tests. Generation,
 validation, scoring and storage handle failures and are tested. The rest is still a proof of concept: there is no guest
-login, web screen or deployment, and nothing sends the quiz to guests. The validation of the LLM output checks text, not
-meaning, so a weak question can still pass. See [NOT BUILT](#not-built).
+login, web screen or deployment, and nothing sends the quiz to guests. Code and a second LLM call check each question,
+but nobody approves the quiz, so a weak question can still pass. See [NOT BUILT](#not-built).
 
 ## HOW TO RUN
 
@@ -27,6 +27,7 @@ LLM_PROVIDER=openai-compatible
 LLM_BASE_URL=https://api.groq.com/openai/v1
 LLM_API_KEY=
 LLM_MODEL=openai/gpt-oss-120b
+LLM_REVIEW_MODEL=openai/gpt-oss-20b
 LLM_REASONING_EFFORT=low
 LLM_TIMEOUT_MS=20000
 PASS_THRESHOLD_PCT=75
@@ -34,8 +35,8 @@ PORT=3000
 EOF
 ```
 
-- **LLM:** put a Groq key in `LLM_API_KEY`. Without a key, the app starts and builds the quiz without an LLM. `LLM_BASE_URL` and `LLM_MODEL` are needed only with a key.
-- **OpenAI instead of Groq:** change `LLM_BASE_URL` (`https://api.openai.com/v1`), `LLM_API_KEY` and `LLM_MODEL`. Leave `LLM_REASONING_EFFORT` empty if the model does not accept it. The model must accept JSON output and a temperature. This was not tested.
+- **LLM:** put a Groq key in `LLM_API_KEY`. Without a key, the app starts and builds the quiz without an LLM. `LLM_BASE_URL` and `LLM_MODEL` are needed only with a key. `LLM_REVIEW_MODEL` is the model that reviews the questions; if it is empty, the main one does it.
+- **OpenAI instead of Groq:** change `LLM_BASE_URL` (`https://api.openai.com/v1`), `LLM_API_KEY` and `LLM_MODEL`, and leave `LLM_REVIEW_MODEL` empty or use another OpenAI model. Leave `LLM_REASONING_EFFORT` empty if the model does not accept it. The model must accept JSON output and a temperature. This was not tested.
 - **Database:** with `DATABASE_URL` empty, the app uses PGlite, a Postgres that runs inside the process and saves to `.data/`. With a `DATABASE_URL` it uses that Postgres. It was tested on a local Postgres 16, not on Supabase.
 
 Start the server. It creates the tables that are missing.
@@ -171,12 +172,13 @@ Code decides this from a list in `src/quiz/critical.ts`, not the LLM. The guest 
 
 - **Validation, one question at a time:** correct shape, 4 different options, 1 or 2 correct ones according to the kind, a quote that exists in the rules, no number in a correct answer that is missing from the quote, no invented towing, fine, end of stay or lost refund in a correct answer, and no second question about the same sentence. A broken answer is logged and does not stop the quiz.
 - **Bank rules:** 11 or 12 questions, at least 8 non-critical and at most 4 critical.
+- **Review, all the questions of the LLM in one call:** a second call, with its own model, gets the full rules and the questions, but not the correct options or how many there are. It lists every option that it finds right. The options are mixed first, because the LLM often writes the correct one in the same place. Code compares. A question where it chooses other options is dropped, and the generator without LLM fills the gap. `generation_runs` stores the marked options and the ones it chose, for a person to check. If the review fails, the questions stay.
 - **Limits:** 20 seconds per call and 45 seconds for all of them. A timeout, a connection problem or a 5xx error is retried once. A rate limit is not: the generator without LLM fills what is missing. Up to 3 rounds: the first asks for 12 questions, the others only for what is missing.
-- **Fallback:** if the LLM fails or falls short, a generator without LLM blanks out a bold value of a rule ("Check-in opens at ____.") and uses other bold values as wrong options. Its questions pass the same validation. `generatedBy` says how the quiz was made: `llm`, `llm_topped_up` or `deterministic`. If there are still too few questions, the answer is a 503. A quiz from older rules is not used in its place.
+- **Fallback:** if the LLM fails or falls short, a generator without LLM blanks out a bold value of a rule ("Check-in opens at ____.") and uses other bold values as wrong options. Its questions pass the same validation. `generatedBy` says how the quiz was made: `llm`, `llm_topped_up` or `deterministic`. If there are still too few questions, the answer is a 503 and there is no quiz. This can also happen after a review, in rules with few bold values: a missing quiz that operations can see is better than a wrong question that reaches guests. A quiz from older rules is not used in its place.
 
 ## DECISIONS
 
-1. **A question that the rules do not support:** each question must quote text that exists in the rules; if not, it is dropped and logged, and the gap is filled by another LLM round or by the generator without LLM. This checks the quote, not the meaning, so a wrong question with a real quote can still pass (see the [known limits](#known-limits-of-the-validation)).
+1. **A question that the rules do not support:** each question must quote text that exists in the rules; if not, it is dropped and logged, and the gap is filled by another LLM round or by the generator without LLM; then a second LLM call answers the questions without seeing the correct options, and a question where it chooses others is dropped too.
 2. **What "passed" means and who sees it:** 75% or more and no critical question missed; front desk staff with the operations key look up a reservation and get a JSON report with the last name, the percentage, passed or not, and the rules missed.
 3. **Retake:** not possible today, a reservation has one attempt and a second one gets a 409; the plan is one retake as a new attempt that leaves the first one as it was.
 4. **What is immutable:** the questions, options and correct answers once the quiz is stored; the chosen questions, their order and weights once an attempt starts; the answers and the score once it is submitted.
@@ -205,15 +207,14 @@ The full list, with who decided each one and why, is in [`docs/DECISIONS.md`](do
 
 | What | Why it was left out | How it would be done |
 | --- | --- | --- |
-| Second LLM that reviews the questions | The checks by code, the tests and the fallback came first | One call for the whole bank, to stay under the token limit of the free tier. It rejects questions with no right option or more than one. Rejected ones are logged and replaced. If the call fails, the bank stays as it is today |
 | One retake | The first attempt and the reports were needed first. The bank already keeps 4 or 5 questions in reserve | `POST /attempts/:id/retake` creates a second attempt linked to the first, with 5 to 7 questions: the missed ones and others from the reserve, never one already answered right. The table already has `attempt_no` and `parent_attempt_id`. The most-missed report would need a filter to count only first attempts |
 | Notice for guests with old rules | A change of rules during a stay should be rare, and the attempt keeps working | Compare the quiz of the attempt with the current one of the building, and add a notice to the guest view and to the front desk report. It would appear only after operations load the new rules |
 | Web screen | Optional in the brief, which accepts documented HTTP calls | One page over the same API that blocks a third mark with `maxSelections` and shows the rule to pass |
 
 ### Known limits of the validation
 
-- It does not understand meaning. A question can quote a real rule, have the right numbers and still be wrong. In the [example run](docs/EXAMPLE.md), "When can you request a late check-out without extra charge?" has a "correct" answer that costs $50.
-- Wrong options are not checked against the rules, so one of them can also be right, at least in part. This happened in a critical question of the example run.
+- The checks by code do not understand meaning. A question can quote a real rule, have the right numbers and still be wrong. The review by a second LLM call covers part of this: in 90 saved questions from real runs it dropped 4, all wrong, and it missed at least 2 other weak ones.
+- When the review fails, for example because of a rate limit, the questions are used without it. `generation_runs.review` says if a quiz was reviewed. The review has its own model because Groq's free tier limits the tokens per minute of each model.
 - Only four kinds of invented consequence are detected: towing, a ticket or fine, the end of the stay and a lost refund.
 - Critical rules are found by a list of phrases. A building that words them in another way needs new phrases.
 - Nobody approves a quiz before guests see it. Operations can read it with `GET /quizzes/:id`, but not edit or remove it.

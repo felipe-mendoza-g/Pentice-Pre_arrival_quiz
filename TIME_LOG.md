@@ -15,4 +15,5 @@ Bogota time. Planning on Dec 28 is not included in this table.
 | 8. Real test | 2026-12-29 | 15:43 | 16:03 | Includes the wait for Pipe's ok |
 | Fixed id per building | 2026-12-29 | 16:27 | 16:35 | Proposed by Pipe before phase 9; the README draft started in parallel |
 | 9. README | 2026-12-29 | 16:35 | 16:47 | Includes the wait for Pipe's ok |
-| E3. Second LLM that reviews the questions | 2026-12-29 | 16:47 | | |
+| E3. Second LLM that reviews the questions | 2026-12-29 | 16:47 | 17:31 | Includes the tests with real questions and two pauses with Pipe |
+| E1. Retake | 2026-12-29 | 17:31 | | |

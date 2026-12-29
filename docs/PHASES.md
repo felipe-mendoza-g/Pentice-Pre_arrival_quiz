@@ -60,8 +60,10 @@ Times in minutes, approximate. Core total: about 4 hours.
 
 ## If time allows (in this order)
 
-- [~] E3. Second reviewer LLM: reviews the whole bank in one call, to stay under Groq's token limit.
-- [ ] E1. Retake (only one): repeats failed questions and fills up to 7 with random ones from the reserve.
+- [x] E3. Second reviewer LLM: reviews the whole bank in one call, to stay under Groq's token limit.
+  - Tried first on 8 real banks saved on Dec 29 (90 questions): it disagreed on 4, and the 4 were wrong. It missed
+    at least 2 other weak ones. In 26 correct questions with two answers, it dropped none.
+- [~] E1. Retake (only one): repeats failed questions and fills up to 7 with random ones from the reserve.
 - [ ] E2. Notice for guests with an attempt on an old rules version.
 - [ ] E4. Web screen.
 

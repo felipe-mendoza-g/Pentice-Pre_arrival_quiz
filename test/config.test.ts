@@ -75,6 +75,7 @@ describe("parseConfig", () => {
       baseUrl: "https://llm.example.com/v1",
       apiKey: "test-key",
       model: "test-model",
+      reviewModel: "test-model",
       timeoutMs: 5000,
     });
     expect(config.passThresholdPct).toBe(80);
@@ -127,6 +128,13 @@ describe("parseConfig", () => {
       LLM_BASE_URL: "secret-value",
     };
     expect(() => parseConfig(env)).toThrow(/^(?![\s\S]*secret-value)/);
+  });
+});
+
+describe("LLM_REVIEW_MODEL", () => {
+  it("is optional: without it, the main model reviews its own questions", () => {
+    expect(parseConfig({ ...minimalEnv, ...llmEnv }).llm.reviewModel).toBe("test-model");
+    expect(parseConfig({ ...minimalEnv, ...llmEnv, LLM_REVIEW_MODEL: "other-model" }).llm.reviewModel).toBe("other-model");
   });
 });
 

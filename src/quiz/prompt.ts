@@ -1,6 +1,8 @@
 import type { LlmPrompt } from "../llm/client.ts";
+import type { DraftQuestion } from "./schema.ts";
 
-export const PROMPT_VERSION = "quiz-v3";
+/** Covers both prompts of this file. */
+export const PROMPT_VERSION = "quiz-v4";
 
 const SYSTEM = `You write short pre-arrival quizzes for short-term rental guests.
 Use ONLY the house rules provided. Never use outside knowledge.
@@ -39,7 +41,7 @@ Do not repeat these questions: ${acceptedTexts.length > 0 ? JSON.stringify(accep
 
 Schema:
 ${SCHEMA}`;
-  return { system: SYSTEM, user };
+  return { system: SYSTEM, user, role: "writer", temperature: 0.3 };
 }
 
 const CRITICAL_RULES = `rules
@@ -57,4 +59,34 @@ those must be "single".`;
 
 function questions(count: number): string {
   return `${count} ${count === 1 ? "question" : "questions"}`;
+}
+
+export const OPTION_LETTERS = ["A", "B", "C", "D"] as const;
+
+const REVIEW_SYSTEM = `You check multiple-choice questions about the house rules of a building.
+Use ONLY the house rules provided. Never use outside knowledge.
+Return JSON only, matching the schema. No prose.`;
+
+/**
+ * The reviewer gets all the rules and answers the questions. It does not get the correct options, so that it cannot just
+ * agree with them, or the quoted rule, so that it can find another rule that makes a wrong option right.
+ */
+export function buildReviewPrompt(markdown: string, bank: readonly Pick<DraftQuestion, "text" | "options">[]): LlmPrompt {
+  const list = bank.map(({ text, options }, index) => ({
+    id: index + 1,
+    question: text,
+    options: Object.fromEntries(options.map((option, position) => [OPTION_LETTERS[position], option])),
+  }));
+  const user = `Building house rules (Markdown):
+<<<
+${markdown}
+>>>
+Answer these questions as a careful guest who has the rules at hand:
+${JSON.stringify(list)}
+
+For each question, "right" lists EVERY option that is a right answer according to the rules, also when it is
+right only in part or in some cases. A question can have none, one or more right options: list from zero to four letters.
+Schema: {"answers":[{"id":int,"right":["A"|"B"|"C"|"D"]}]}`;
+  // The same questions should get the same review. Groq turns a temperature of 0 into 1e-8.
+  return { system: REVIEW_SYSTEM, user, role: "reviewer", temperature: 0, seed: 1 };
 }

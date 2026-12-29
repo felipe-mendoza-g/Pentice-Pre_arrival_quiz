@@ -1,8 +1,18 @@
-import { type LlmClient, LlmError, type LlmPrompt, type LlmReply } from "../llm/client.ts";
+import { type LlmClient, LlmError, type LlmErrorKind, type LlmPrompt, type LlmReply } from "../llm/client.ts";
 import { addToBank, countCritical, isBankReady, MAX_BANK, MAX_CRITICAL, topUpBank } from "./bank.ts";
 import { deterministicQuestions } from "./deterministic.ts";
-import { buildPrompt, PROMPT_VERSION } from "./prompt.ts";
+import { mixOptions } from "./mixOptions.ts";
+import { buildPrompt, buildReviewPrompt, PROMPT_VERSION } from "./prompt.ts";
+import { type Disagreement, findDisagreements, markedOptions } from "./review.ts";
 import { type RejectReason, type ValidQuestion, validateLlmOutput } from "./validate.ts";
+
+export interface RejectedQuestion {
+  reason: RejectReason | "critical_limit" | "reviewer_disagrees";
+  text?: string;
+  /** Only when the reviewer disagrees: the options marked as correct and the ones it chose. */
+  marked?: string[];
+  chosen?: string[];
+}
 
 /** What happened in one generation, saved in generation_runs. */
 export interface GenerationRun {
@@ -12,8 +22,11 @@ export interface GenerationRun {
   outcome: "llm" | "llm_topped_up" | "deterministic" | "failed";
   fromLlm: number;
   fromDeterministic: number;
-  rejected: { reason: RejectReason | "critical_limit"; text?: string }[];
+  rejected: RejectedQuestion[];
   error: string | null;
+  reviewModel: string | null;
+  /** What happened with the review of the questions. Only "done" means that they were reviewed. */
+  review: "done" | "skipped" | "invalid" | "unexpected" | LlmErrorKind;
   latencyMs: number;
   tokensIn: number;
   tokensOut: number;
@@ -32,7 +45,7 @@ export interface TimeLimits {
   budgetMs: number;
 }
 
-type LlmResult = Pick<GenerationRun, "rejected" | "error" | "tokensIn" | "tokensOut"> & { bank: ValidQuestion[] };
+type LlmResult = Pick<GenerationRun, "rejected" | "error" | "review" | "tokensIn" | "tokensOut"> & { bank: ValidQuestion[] };
 
 const DEFAULT_LIMITS: TimeLimits = { timeoutMs: 20_000, budgetMs: 45_000 };
 const MAX_ROUNDS = 3;
@@ -48,7 +61,7 @@ export async function generateBank(
   limits: Partial<TimeLimits> = {},
 ): Promise<Generation> {
   const startedAt = performance.now();
-  const fromLlm = llm ? await askInRounds(markdown, llm, { ...DEFAULT_LIMITS, ...limits }) : emptyResult();
+  const fromLlm = llm ? await askAndReview(markdown, llm, { ...DEFAULT_LIMITS, ...limits }) : emptyResult();
   const bank = isBankReady(fromLlm.bank) ? fromLlm.bank : completeWithoutLlm(fromLlm.bank, markdown);
   return {
     bank: isBankReady(bank) ? bank : undefined,
@@ -61,6 +74,8 @@ export async function generateBank(
       fromDeterministic: bank.length - fromLlm.bank.length,
       rejected: fromLlm.rejected,
       error: fromLlm.error,
+      reviewModel: fromLlm.review === "skipped" ? null : (llm?.reviewModel ?? null),
+      review: fromLlm.review,
       latencyMs: Math.round(performance.now() - startedAt),
       tokensIn: fromLlm.tokensIn,
       tokensOut: fromLlm.tokensOut,
@@ -69,12 +84,20 @@ export async function generateBank(
 }
 
 function emptyResult(): LlmResult {
-  return { bank: [], rejected: [], error: null, tokensIn: 0, tokensOut: 0 };
+  return { bank: [], rejected: [], error: null, review: "skipped", tokensIn: 0, tokensOut: 0 };
+}
+
+async function askAndReview(markdown: string, llm: LlmClient, { timeoutMs, budgetMs }: TimeLimits): Promise<LlmResult> {
+  const deadline = performance.now() + budgetMs;
+  const result = await askInRounds(markdown, llm, timeoutMs, deadline);
+  // Mixed before the review, so that the place of the correct option does not help the reviewer.
+  result.bank = result.bank.map(mixOptions);
+  if (result.bank.length > 0) await review(result, markdown, llm, timeoutMs, deadline);
+  return result;
 }
 
 /** Asks for the full bank and then only for what is missing. A valid bank or a failed call ends the rounds. */
-async function askInRounds(markdown: string, llm: LlmClient, { timeoutMs, budgetMs }: TimeLimits): Promise<LlmResult> {
-  const deadline = performance.now() + budgetMs;
+async function askInRounds(markdown: string, llm: LlmClient, timeoutMs: number, deadline: number): Promise<LlmResult> {
   const result = emptyResult();
   for (let round = 1; round <= MAX_ROUNDS && !isBankReady(result.bank); round++) {
     try {
@@ -107,8 +130,27 @@ function addReply(result: LlmResult, reply: LlmReply, markdown: string): void {
   const { bank, overLimit } = addToBank(result.bank, accepted);
   result.bank = bank;
   result.rejected.push(...rejected, ...overLimit.map(({ text }) => ({ reason: "critical_limit" as const, text })));
+  addTokens(result, reply);
+}
+
+function addTokens(result: LlmResult, reply: LlmReply): void {
   result.tokensIn += reply.tokensIn ?? 0;
   result.tokensOut += reply.tokensOut ?? 0;
+}
+
+/** One call for all the questions, to stay under the token limit. If it fails, the questions stay as they are. */
+async function review(result: LlmResult, markdown: string, llm: LlmClient, timeoutMs: number, deadline: number): Promise<void> {
+  try {
+    const reply = await completeInTime(llm, buildReviewPrompt(markdown, result.bank), timeoutMs, deadline);
+    addTokens(result, reply);
+    const wrong = findDisagreements(reply.text, result.bank);
+    result.review = wrong ? "done" : "invalid";
+    if (!wrong) return;
+    result.bank = result.bank.filter((question) => !wrong.some((disagreement) => disagreement.question === question));
+    result.rejected.push(...wrong.map(describeDisagreement));
+  } catch (error) {
+    result.review = error instanceof LlmError ? error.kind : "unexpected";
+  }
 }
 
 /** One retry, only for problems that can pass on their own: a timeout or a provider error. */
@@ -148,6 +190,11 @@ async function completeInTime(
 function completeWithoutLlm(bank: readonly ValidQuestion[], markdown: string): ValidQuestion[] {
   const drafts = JSON.stringify({ questions: deterministicQuestions(markdown) });
   return topUpBank(bank, validateLlmOutput(drafts, markdown, bank).accepted);
+}
+
+/** Has what a person needs to check who was right. */
+function describeDisagreement({ question, chosen }: Disagreement): RejectedQuestion {
+  return { reason: "reviewer_disagrees", text: question.text, marked: markedOptions(question), chosen };
 }
 
 function describeOutcome(bank: readonly ValidQuestion[], fromLlm: number): GenerationRun["outcome"] {

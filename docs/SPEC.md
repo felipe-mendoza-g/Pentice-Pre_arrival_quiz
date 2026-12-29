@@ -131,7 +131,8 @@ answers(attempt_id uuid fk, question_id uuid fk, selected_option_ids uuid[], sco
 -- generation_runs: minimal LLM observability
 generation_runs(id uuid pk, source_id uuid fk, quiz_id uuid null, provider text, model text,
                 prompt_version text, latency_ms int, tokens_in int null, tokens_out int null,
-                outcome text, from_llm int, from_deterministic int, rejected jsonb, error text null, created_at timestamptz)
+                outcome text, from_llm int, from_deterministic int, rejected jsonb, error text null, review_model text null, review text,
+                created_at timestamptz)
 ```
 
 Rules:
@@ -205,7 +206,7 @@ Required test vectors (`test/scoring.test.ts`):
    non-critical (decided by Pipe, Dec 28 and 29). The bank never goes above 12. If the LLM failed entirely: fallback (7.4).
 7. Save everything in one transaction; record `generation_runs` with what was rejected and why.
 
-### 7.2 Prompt (version `quiz-v3`)
+### 7.2 Prompt (version `quiz-v4`)
 
 System:
 ```
@@ -239,7 +240,7 @@ Schema:
 "correct" holds 0-based indexes into "options".
 ```
 
-Prompt version: `quiz-v3`. Parameters: `response_format: {type: "json_object"}` always,
+Prompt version: `quiz-v4`. Parameters: `response_format: {type: "json_object"}` always,
 `temperature: 0.3`, `reasoning_effort` from `LLM_REASONING_EFFORT` when it is set. Store `prompt_version` in the quiz.
 
 In the extra rounds the prompt asks only for the critical questions still missing (or for none), and only for the
@@ -290,6 +291,31 @@ A quiz built from old rules is never used, even if generation for the new rules 
 The deterministic generator is part of the core (decided by Pipe, Dec 28): without it, new rules with the LLM down would produce an error.
 
 `quizzes.generated_by` says which path was used, and the API returns it.
+
+### 7.5 Review by a second LLM call (extra E3)
+
+The checks of 7.3 do not understand meaning. After the rounds, one call sends the full text of the rules and every
+question that the LLM wrote, with its options but without the correct ones, the quoted rule or the kind. Without the
+quote, the reviewer can also find another rule that makes a wrong option right. The reviewer returns the options
+that are right for each question, from none to four, also the ones that are right only in part. It is not told how many
+are correct:
+`{"answers":[{"id":1,"right":["A"]}]}`.
+
+- The code compares. If the options are not exactly the correct ones, the question is dropped and logged as
+  `reviewer_disagrees`, with the options marked as correct (`marked`) and the ones the reviewer chose (`chosen`), so that
+  a person can check who was right.
+- The model is `LLM_REVIEW_MODEL`, or the main one when it is empty. On Groq, another model has its own token limit, so
+  the generation does not use up the tokens of the review.
+- Temperature 0 and a fixed seed, to get the same review for the same questions (decided by Pipe, Dec 29). Groq turns 0
+  into 1e-8 and describes the seed as best effort, so it can still change. `top_p` stays at its default, as Groq advises
+  when the temperature changes.
+- The generator without LLM fills the gap. The LLM is not asked again, because nobody would review the new questions. If
+  the bank is still too small, there is no quiz and the answer is a 503 (decided by Pipe, Dec 29).
+- The call has the same timeout and shares the 45 s of the generation. It is not retried.
+- If it fails or its answer cannot be read, the questions stay as they are. `generation_runs.review` says `done`,
+  `skipped` (no questions from the LLM), `invalid` or the kind of error. A review that leaves out a question is
+  `invalid` too.
+- The options are mixed before the review, because the LLM often writes the correct one in the same place.
 
 ## 8. API
 
@@ -359,8 +385,10 @@ pre-arrival-quiz/
       critical.ts          flags critical questions and invented consequences
       findRule.ts          finds the section and full sentence of a quote
       text.ts              compares texts and numbers by value, not by spelling
-      prompt.ts            prompt text, version quiz-v3
-      generate.ts          builds the bank: LLM, retries, fallback
+      prompt.ts            prompt text, version quiz-v4
+      generate.ts          builds the bank: LLM, retries, review, fallback
+      mixOptions.ts        order of the options, the same every time
+      review.ts            compares the reviewer's answers with the correct options
       bank.ts              bank limits and mix: 11 to 12 questions, normal and critical
       publish.ts           returns the stored quiz for the same rules, or generates and stores one
       deterministic.ts     no-LLM fallback generator
@@ -407,6 +435,7 @@ LLM_PROVIDER=openai-compatible
 LLM_BASE_URL=
 LLM_API_KEY=
 LLM_MODEL=
+LLM_REVIEW_MODEL=
 LLM_REASONING_EFFORT=
 LLM_TIMEOUT_MS=20000
 PASS_THRESHOLD_PCT=75

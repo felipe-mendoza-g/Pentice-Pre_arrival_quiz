@@ -115,6 +115,9 @@ create table if not exists generation_runs (
   from_deterministic int not null,
   rejected jsonb not null,
   error text,
+  review_model text,
+  -- 'done', or why nobody reviewed the questions
+  review text not null,
   latency_ms int not null,
   tokens_in int,
   tokens_out int,

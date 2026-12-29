@@ -39,7 +39,7 @@ describe("getQuizForRules", () => {
     const quiz = await getQuiz(db, quizId ?? "");
 
     expect(reused).toBe(false);
-    expect(quiz).toMatchObject({ generatedBy: "llm", model: "test-model", promptVersion: "quiz-v3" });
+    expect(quiz).toMatchObject({ generatedBy: "llm", model: "test-model", promptVersion: "quiz-v4" });
     expect(quiz?.questions.map((question) => question.position)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
     for (const [index, draft] of JSON.parse(harborAnswer).questions.entries()) {
       const stored = quiz?.questions[index];
@@ -53,11 +53,13 @@ describe("getQuizForRules", () => {
       quiz_id: quizId,
       provider: "test",
       outcome: "llm",
+      review: "invalid",
+      review_model: "reviewer",
       from_llm: 12,
       from_deterministic: 0,
       rejected: [],
-      tokens_in: 100,
-      tokens_out: 200,
+      tokens_in: 200,
+      tokens_out: 400,
     });
   });
 
@@ -92,6 +94,22 @@ describe("getQuizForRules", () => {
     expect(await getQuizForRules(db, rulesFrom(harborLofts, "moved", newUrl), llm)).toEqual({ quizId: old.quizId, reused: true });
     expect(calls()).toBe(0);
     expect(await getQuiz(db, old.quizId ?? "")).toMatchObject({ building: "moved", sourceUrl: newUrl });
+  });
+
+  it("logs what the reviewer chose and what was marked as correct, for a person to check", async () => {
+    const answers = Array.from({ length: 12 }, (_, index) => ({ id: index + 1, right: [] }));
+    const { llm } = countingLlm(JSON.stringify({ ...JSON.parse(harborAnswer), answers }));
+    await getQuizForRules(db, rulesFrom(`${harborLofts}\nReviewed.`), llm);
+
+    const { rejected, review } = (await lastRun()) as { rejected: unknown[]; review: string };
+    expect(review).toBe("done");
+    expect(rejected).toHaveLength(12);
+    expect(rejected).toContainEqual({
+      reason: "reviewer_disagrees",
+      text: "How much does late check-out cost?",
+      marked: ["$40 per hour"],
+      chosen: [],
+    });
   });
 
   it("does not lose the bank when a rejected question has characters that Postgres does not accept", async () => {

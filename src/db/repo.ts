@@ -142,8 +142,8 @@ export async function saveGenerationRun(
 ): Promise<void> {
   await db.query(
     `insert into generation_runs (source_id, quiz_id, provider, model, prompt_version, outcome, from_llm,
-       from_deterministic, rejected, error, latency_ms, tokens_in, tokens_out)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13)`,
+       from_deterministic, rejected, error, review_model, review, latency_ms, tokens_in, tokens_out)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13, $14, $15)`,
     [
       sourceId,
       quizId ?? null,
@@ -155,6 +155,8 @@ export async function saveGenerationRun(
       run.fromDeterministic,
       JSON.stringify(run.rejected),
       run.error,
+      run.reviewModel,
+      run.review,
       run.latencyMs,
       run.tokensIn,
       run.tokensOut,

@@ -5,6 +5,11 @@ import type { Config } from "../config.ts";
 export interface LlmPrompt {
   system: string;
   user: string;
+  /** The reviewer can have its own model. */
+  role: "writer" | "reviewer";
+  temperature: number;
+  /** With the same seed, the provider tries to give the same answer. It does not promise it. */
+  seed?: number;
 }
 
 export interface LlmReply {
@@ -16,6 +21,7 @@ export interface LlmReply {
 export interface LlmClient {
   provider: string;
   model: string;
+  reviewModel: string;
   complete(prompt: LlmPrompt, signal: AbortSignal): Promise<LlmReply>;
 }
 
@@ -37,29 +43,32 @@ export class LlmError extends Error {
 export function createLlmClient(llm: Config["llm"]): LlmClient | undefined {
   if (llm.provider === "fake") return createFakeClient();
   if (!llm.apiKey || !llm.baseUrl || !llm.model) return undefined;
-  const { apiKey, baseUrl, model, reasoningEffort } = llm;
-  return createOpenAiClient({ apiKey, baseUrl, model, reasoningEffort });
+  const { apiKey, baseUrl, model, reviewModel = model, reasoningEffort } = llm;
+  return createOpenAiClient({ apiKey, baseUrl, model, reviewModel, reasoningEffort });
 }
 
 interface OpenAiSettings {
   apiKey: string;
   baseUrl: string;
   model: string;
+  reviewModel: string;
   reasoningEffort: Config["llm"]["reasoningEffort"];
 }
 
-function createOpenAiClient({ apiKey, baseUrl, model, reasoningEffort }: OpenAiSettings): LlmClient {
+function createOpenAiClient({ apiKey, baseUrl, model, reviewModel, reasoningEffort }: OpenAiSettings): LlmClient {
   // Retries are decided in generate.ts, so that they fit in the total time budget.
   const openai = new OpenAI({ apiKey, baseURL: baseUrl, maxRetries: 0 });
   return {
     provider: new URL(baseUrl).hostname,
     model,
+    reviewModel,
     async complete(prompt, signal) {
       try {
         const completion = await openai.chat.completions.create(
           {
-            model,
-            temperature: 0.3,
+            model: prompt.role === "reviewer" ? reviewModel : model,
+            temperature: prompt.temperature,
+            ...(prompt.seed !== undefined && { seed: prompt.seed }),
             // Long reasoning uses up the answer's token limit and cuts the JSON. Not every model accepts it.
             ...(reasoningEffort && { reasoning_effort: reasoningEffort }),
             response_format: { type: "json_object" },
@@ -89,11 +98,12 @@ function toLlmError(error: unknown): LlmError {
   return new LlmError(error.status >= 500 ? "unavailable" : "rejected", error.status);
 }
 
-/** Answers with a saved file, to run the app and the tests without a key. */
+/** Answers with a saved file, to run the app and the tests without a key. It cannot review the questions. */
 function createFakeClient(): LlmClient {
   return {
     provider: "fake",
     model: "fixture",
+    reviewModel: "fixture",
     async complete(prompt) {
       const building = prompt.user.includes("Pine Court") ? "pine-court" : "harbor-lofts";
       const file = new URL(`../../test/fixtures/llm-${building}.json`, import.meta.url);

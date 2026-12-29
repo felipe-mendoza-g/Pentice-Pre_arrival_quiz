@@ -11,6 +11,7 @@ const FAKE_LLM = {
   baseUrl: undefined,
   apiKey: undefined,
   model: undefined,
+  reviewModel: undefined,
   reasoningEffort: undefined,
   timeoutMs: 1000,
 };
@@ -80,6 +81,7 @@ describe("simultaneous POST /quizzes", () => {
     const llm: LlmClient = {
       provider: "test",
       model: "first-slow-then-limited",
+      reviewModel: "reviewer",
       complete: async (prompt) => {
         if (++calls > 1) throw new LlmError("rate_limit");
         await new Promise((resolve) => setTimeout(resolve, 50));
@@ -90,7 +92,8 @@ describe("simultaneous POST /quizzes", () => {
     const post = () => twoRequestsApp.inject({ method: "POST", url: "/quizzes", headers: OPS, body: { building: PINE } });
     const [first, second] = await Promise.all([post(), post()]);
 
-    expect(calls).toBe(1);
+    // One to write the questions and one to review them.
+    expect(calls).toBe(2);
     expect(first.json()).toMatchObject({ generatedBy: "llm", questionCount: 12 });
     expect(second.json().quizId).toBe(first.json().quizId);
   });

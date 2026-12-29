@@ -11,21 +11,33 @@ const answer = (questions: unknown[]) => JSON.stringify({ questions });
 
 type Step = string | LlmError | "hang";
 
-/** Fake LLM that follows a script, one step per call, and keeps the prompts it received. */
+/**
+ * Fake LLM that follows a script, one step per call, and keeps the prompts it received.
+ * Its reviews cannot be read, so they change nothing.
+ */
 function scriptedLlm(...steps: Step[]) {
+  return reviewedLlm("no review", ...steps);
+}
+
+/** The same, with its own answer to the reviews. */
+function reviewedLlm(review: Step | ((prompt: LlmPrompt) => string), ...steps: Step[]) {
   const prompts: LlmPrompt[] = [];
+  const reviews: LlmPrompt[] = [];
   const llm: LlmClient = {
     provider: "fake",
     model: "scripted",
+    reviewModel: "reviewer",
     complete: async (prompt) => {
-      const step = steps[prompts.length] ?? answer([]);
-      prompts.push(prompt);
+      const isReview = prompt.role === "reviewer";
+      const reply = isReview ? review : (steps[prompts.length] ?? answer([]));
+      const step = typeof reply === "function" ? reply(prompt) : reply;
+      (isReview ? reviews : prompts).push(prompt);
       if (step === "hang") return new Promise(() => {});
       if (step instanceof LlmError) throw step;
       return { text: step, tokensIn: 100, tokensOut: 50 };
     },
   };
-  return { llm, prompts };
+  return { llm, prompts, reviews };
 }
 
 const criticalCount = (bank: { isCritical: boolean }[] = []) => bank.filter((question) => question.isCritical).length;
@@ -35,12 +47,12 @@ describe("generateBank with a working LLM", () => {
     { building: "Harbor Lofts", markdown: harborLofts },
     { building: "Pine Court", markdown: pineCourt },
   ])("builds the bank of $building with the fake provider in one call", async ({ markdown }) => {
-    const llm = createLlmClient({ provider: "fake", baseUrl: undefined, apiKey: undefined, model: undefined, reasoningEffort: undefined, timeoutMs: 1000 });
+    const llm = createLlmClient({ provider: "fake", baseUrl: undefined, apiKey: undefined, model: undefined, reviewModel: undefined, reasoningEffort: undefined, timeoutMs: 1000 });
     const { bank, run } = await generateBank(markdown, llm);
 
     expect(bank).toHaveLength(12);
     expect(criticalCount(bank)).toBe(4);
-    expect(run).toMatchObject({ outcome: "llm", fromLlm: 12, fromDeterministic: 0, rejected: [], error: null });
+    expect(run).toMatchObject({ outcome: "llm", fromLlm: 12, fromDeterministic: 0, rejected: [], error: null, review: "invalid" });
   });
 
   it("asks only for the missing questions and names the accepted ones", async () => {
@@ -52,7 +64,8 @@ describe("generateBank with a working LLM", () => {
     expect(prompts[0]?.user).toContain("Write 12 questions.");
     expect(prompts[1]?.user).toContain("Write 3 questions.");
     expect(prompts[1]?.user).toContain(harborQuestions[0]?.text);
-    expect(run).toMatchObject({ outcome: "llm", tokensIn: 200, tokensOut: 100 });
+    // Two rounds and one review.
+    expect(run).toMatchObject({ outcome: "llm", tokensIn: 300, tokensOut: 150 });
   });
 
   it("asks in the extra round only for the multi questions that are missing, and accepts a bank without them", async () => {
@@ -149,8 +162,9 @@ describe("generateBank with a failing LLM", () => {
     const slowLlm: LlmClient = {
       provider: "fake",
       model: "slow",
+      reviewModel: "reviewer",
       complete: async (prompt) => {
-        prompts.push(prompt);
+        if (prompt.role === "writer") prompts.push(prompt);
         await new Promise((resolve) => setTimeout(resolve, 100));
         return { text: answer(harborQuestions.slice(0, 5)), tokensIn: 0, tokensOut: 0 };
       },
@@ -159,6 +173,115 @@ describe("generateBank with a failing LLM", () => {
 
     expect(prompts).toHaveLength(2);
     expect(run).toMatchObject({ outcome: "llm_topped_up", fromLlm: 5, error: "timeout" });
+  });
+});
+
+describe("review by a second LLM call", () => {
+  /** A reviewer that reads the prompt and is right, except in some questions, where it finds no right option. */
+  const reviewer = (...disagreesWith: (DraftQuestion | undefined)[]) => ({ user }: LlmPrompt): string => {
+    const list: { id: number; question: string; options: Record<string, string> }[] = JSON.parse(/^\[\{.*$/m.exec(user)?.[0] ?? "");
+    const answers = list.map(({ id, question, options }) => {
+      const draft = harborQuestions.find(({ text }) => text === question);
+      const right = Object.keys(options).filter((letter) => draft?.correct.some((index) => draft.options[index] === options[letter]));
+      return { id, right: disagreesWith.includes(draft) ? [] : right };
+    });
+    return JSON.stringify({ answers });
+  };
+
+  it("reviews the whole bank in one call, without telling which options are marked as correct", async () => {
+    const { llm, reviews } = reviewedLlm(reviewer(), answer(harborQuestions));
+    const { bank, run } = await generateBank(harborLofts, llm);
+
+    expect(bank).toHaveLength(12);
+    expect(run).toMatchObject({ outcome: "llm", model: "scripted", review: "done", reviewModel: "reviewer", rejected: [] });
+    expect(reviews).toHaveLength(1);
+    for (const { text } of harborQuestions) expect(reviews[0]?.user).toContain(text);
+    expect(reviews[0]?.user).toContain(harborLofts);
+    // A question can have one or two right options, and the reviewer must not have to guess how many.
+    expect(reviews[0]?.user).toContain("from zero to four letters");
+    expect(reviews[0]).toMatchObject({ temperature: 0, seed: expect.any(Number) });
+    expect(reviews[0]?.user).not.toMatch(/"correct"|"quote"|"kind"/);
+  });
+
+  it("shows the reviewer the options in another order, because the LLM often writes the correct one first", async () => {
+    const correctFirst = harborQuestions.map((question) => {
+      const isCorrect = (_option: string, index: number) => question.correct.includes(index);
+      const wrong = question.options.filter((option, index) => !isCorrect(option, index));
+      return { ...question, options: [...question.options.filter(isCorrect), ...wrong], correct: question.correct.map((_, i) => i) };
+    });
+    const firstLetters = new Set<string>();
+    const { llm } = reviewedLlm((prompt) => {
+      const reply = reviewer()(prompt);
+      for (const { right } of JSON.parse(reply).answers) firstLetters.add(right[0]);
+      return reply;
+    }, answer(correctFirst));
+
+    expect((await generateBank(harborLofts, llm)).run).toMatchObject({ review: "done", fromLlm: 12 });
+    expect(firstLetters.size).toBeGreaterThan(2);
+  });
+
+  it("shares the total time with the rounds", async () => {
+    const slowLlm: LlmClient = {
+      provider: "fake",
+      model: "slow",
+      reviewModel: "reviewer",
+      complete: async (prompt) => {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        return { text: prompt.role === "reviewer" ? reviewer()(prompt) : answer(harborQuestions), tokensIn: 0, tokensOut: 0 };
+      },
+    };
+    const { bank, run } = await generateBank(harborLofts, slowLlm, { timeoutMs: 5000, budgetMs: 150 });
+
+    expect(bank).toHaveLength(12);
+    expect(run).toMatchObject({ outcome: "llm", review: "timeout" });
+  });
+
+  it("drops the questions where the reviewer finds other right options, and logs them", async () => {
+    const { llm, prompts } = reviewedLlm(reviewer(harborQuestions[1], harborQuestions[4]), answer(harborQuestions));
+    const { bank, run } = await generateBank(harborLofts, llm);
+
+    const texts = bank?.map(({ text }) => text);
+    expect(texts).not.toContain(harborQuestions[1]?.text);
+    expect(texts).not.toContain(harborQuestions[4]?.text);
+    expect(prompts).toHaveLength(1);
+    // Both were normal questions, and a bank needs 8 of them.
+    expect(bank).toHaveLength(12);
+    expect(run).toMatchObject({ outcome: "llm_topped_up", fromLlm: 10, fromDeterministic: 2, review: "done" });
+    expect(run.rejected).toEqual([
+      // With the marked and the chosen options, so that a person can check who was right.
+      { reason: "reviewer_disagrees", text: harborQuestions[1]?.text, marked: ["$40 per hour"], chosen: [] },
+      { reason: "reviewer_disagrees", text: harborQuestions[4]?.text, marked: ["10:00 PM to 8:00 AM"], chosen: [] },
+    ]);
+  });
+
+  it.each([
+    ["the provider's limit", new LlmError("rate_limit"), "rate_limit"],
+    ["a timeout", "hang" as const, "timeout"],
+    ["an answer that is not JSON", "All good!", "invalid"],
+    ["an answer with another shape", '{"answers":[{"id":1,"right":"A"}]}', "invalid"],
+  ])("keeps the bank after %s, and logs that nobody reviewed it", async (_case, review, logged) => {
+    const { llm, reviews } = reviewedLlm(review, answer(harborQuestions));
+    const { bank, run } = await generateBank(harborLofts, llm, { timeoutMs: 20 });
+
+    expect(reviews).toHaveLength(1);
+    expect(bank).toHaveLength(12);
+    expect(run).toMatchObject({ outcome: "llm", rejected: [], error: null, review: logged });
+  });
+
+  it("also reviews the questions of the LLM when they are not enough, but not the ones made without it", async () => {
+    const { llm, reviews } = reviewedLlm(reviewer(), answer(harborQuestions.slice(0, 5)));
+    const { run } = await generateBank(harborLofts, llm);
+
+    expect(run).toMatchObject({ outcome: "llm_topped_up", fromLlm: 5, review: "done" });
+    expect(reviews[0]?.user).toContain(harborQuestions[4]?.text);
+    expect(reviews[0]?.user).not.toContain("Complete the rule");
+  });
+
+  it("is skipped when no question comes from the LLM", async () => {
+    const { llm, reviews } = reviewedLlm(reviewer(), new LlmError("rejected"));
+    expect((await generateBank(harborLofts, llm)).run.review).toBe("skipped");
+    expect((await generateBank(harborLofts, undefined)).run.review).toBe("skipped");
+    expect(reviews).toHaveLength(0);
   });
 });
 

@@ -19,6 +19,7 @@ export function countingLlm(answer: string): { llm: LlmClient; calls: () => numb
   const llm: LlmClient = {
     provider: "test",
     model: "test-model",
+    reviewModel: "reviewer",
     complete: async () => {
       calls++;
       return { text: answer, tokensIn: 100, tokensOut: 200 };

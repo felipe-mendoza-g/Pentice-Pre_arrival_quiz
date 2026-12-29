@@ -107,7 +107,7 @@ function correctOptions({ options, correct }: DraftQuestion): string[] {
 // The null character and half of an emoji: valid in JSON, but Postgres does not store them.
 const NOT_STORABLE = /\0|\p{Surrogate}/gu;
 
-function parseJson(raw: string): { ok: true; value: unknown } | { ok: false } {
+export function parseJson(raw: string): { ok: true; value: unknown } | { ok: false } {
   try {
     const value = JSON.parse(raw, (_key, item) => (typeof item === "string" ? item.replace(NOT_STORABLE, "") : item));
     return { ok: true, value };
