@@ -16,7 +16,7 @@ Each one says who made it and why.
 
 | Topic | Decision | Who | Why |
 | --- | --- | --- | --- |
-| Language | Node 20+ and TypeScript strict | Brief | It requires it |
+| Language | Node 22.12+ (was 20+, updated Dec 29) and TypeScript strict | Brief (Node and TypeScript); minimum version proposed by Claude, approved by Pipe | The brief sets no Node version; the current `openai` and Vitest packages need Node 22 or newer |
 | API, validation, tests | Fastify, Zod, Vitest | Claude, explained to Pipe | Equivalent to FastAPI, Pydantic and pytest, which Pipe knows |
 | Database | Supabase (Postgres); local PGlite if there is no `DATABASE_URL` | Pipe (Supabase); PGlite proposed with no objection | Pipe works with Supabase; PGlite lets everything run without an account |
 | Supabase test | Pending item at the end, no fixed time; work and phase 4 run on PGlite | Pipe (Dec 28) | Not tied to a specific hour |
@@ -59,7 +59,11 @@ Each one says who made it and why.
 | Bank mix | At least 8 non-critical questions per bank, topped up with the no-LLM generator if needed; at most 4 critical, extra ones are discarded and logged in `generation_runs` | Pipe (the minimum of 8); the maximum of 4 proposed by Claude, approved by Pipe | The first attempt needs 5 non-critical questions, and the other 3 or more guarantee a retake of at least 5 |
 | Retake fill | Critical questions from the reserve are used when non-critical ones run out, at most 2 critical per attempt | Claude, approved by Pipe | Filling only with non-critical questions could leave a retake of 3 |
 | Failed generation after a rules change | SPEC 7.4: same-content quiz or no-LLM generator, never a quiz from old rules | Claude, approved by Pipe | DECISIONS and SPEC contradicted each other |
+| LLM model | `openai/gpt-oss-120b` on Groq, set in `LLM_MODEL`, never in the code | Claude, approved by Pipe | Production model with no shutdown date listed on Dec 29; supports strict JSON schema output |
+| Skill `mcollina/skills/fastify-best-practices` | Approved, not installed yet | Claude, approved by Pipe | Guidance for the API: routes, validation, errors and tests with `inject()` (phase 6) |
+| Skill `antfu/skills/vitest` | Approved, not installed yet | Claude, approved by Pipe | Guidance for writing the tests (from phase 1) |
+| Graphify | Not used | Pipe | Not needed for this project |
 
 ## Open
 
-- Skills to install (phase 0, with Pipe's yes).
+- Nothing open.

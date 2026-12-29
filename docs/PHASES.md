@@ -58,4 +58,6 @@ Times in minutes, approximate. Core total: about 4 hours.
 - [ ] Connect and test Supabase (run the migration against `DATABASE_URL`, about 15 min). Decided
   by Pipe on Dec 28: it stays as a pending item at the end, with no fixed time. If it is not done,
   the README says the app was verified on PGlite and that Supabase only needs `DATABASE_URL`.
+- [ ] Before making the repo public, remove `docs/LEARNINGS.md` and the brief PDF from the whole git
+  history, and ask Pipe first.
 
