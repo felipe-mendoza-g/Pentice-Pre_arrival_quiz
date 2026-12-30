@@ -4,6 +4,8 @@ export interface FetchedRules {
   url: string;
   contentHash: string;
   markdown: string;
+  /** When the download started. */
+  fetchedAt: Date;
 }
 
 /** The rules could not be read. The message is safe to show to operations. */
@@ -22,6 +24,7 @@ export async function fetchRules(
   { fetchFn = fetch, timeoutMs = DEFAULT_TIMEOUT_MS }: { fetchFn?: FetchFn; timeoutMs?: number } = {},
 ): Promise<FetchedRules> {
   if (new URL(url).protocol !== "https:") throw new RulesFetchError("The rules URL must use https");
+  const fetchedAt = new Date();
   const signal = AbortSignal.timeout(timeoutMs);
   try {
     // Redirects are not followed: they could lead to a URL that is not in the configured list.
@@ -34,7 +37,7 @@ export async function fetchRules(
     const markdown = await readLimited(response);
     if (!markdown.trim()) throw new RulesFetchError("The rules file is empty");
     if (markdown.includes("\0")) throw new RulesFetchError("The rules file is not a text file");
-    return { url, markdown, contentHash: hashRules(markdown) };
+    return { url, markdown, contentHash: hashRules(markdown), fetchedAt };
   } catch (error) {
     if (error instanceof RulesFetchError) throw error;
     if (signal.aborted) throw new RulesFetchError(`The rules file took longer than ${timeoutMs} ms`);

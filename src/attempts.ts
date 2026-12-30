@@ -4,6 +4,7 @@ import {
   type AttemptQuestion,
   type AttemptStatus,
   closeAttempt,
+  findCurrentQuizId,
   findLatestAttempt,
   getAttempt,
   getQuiz,
@@ -16,8 +17,9 @@ import {
   type StoredQuestion,
   upsertAnswer,
 } from "./db/repo.ts";
+import { countCritical } from "./quiz/bank.ts";
 import { drawFirstAttempt, drawRetake } from "./quiz/draw.ts";
-import { countMarks, questionWeight, scoreAttempt, scoreQuestion } from "./scoring.ts";
+import { countMarks, MAX_SCORE, questionWeight, scoreAttempt, scoreQuestion } from "./scoring.ts";
 
 export type AttemptErrorKind =
   | "not_found"
@@ -42,21 +44,21 @@ export class AttemptError extends Error {
   }
 }
 
-const MAX_SCORE = 4;
-
 /**
  * Starts the first attempt and freezes its questions, or returns the attempt that this reservation already has
- * in the building, also when the rules changed after it started.
+ * in the building, also when the rules changed after it started. A new attempt uses the current quiz of the
+ * building, because the guest can have the link of an older one.
  */
 export async function startAttempt(db: Db, guest: Guest): Promise<{ id: string; status: AttemptStatus }> {
   return db.tx(async (tx) => {
-    const quiz = (await getQuiz(tx, guest.quizId)) ?? notFound();
-    const existing = await findLatestAttempt(tx, quiz.building, guest.reservationCode);
+    const { building } = (await getQuiz(tx, guest.quizId)) ?? notFound();
+    const existing = await findLatestAttempt(tx, building, guest.reservationCode);
     if (existing) return existing;
 
-    const questions = drawFirstAttempt(quiz.questions);
-    const id = await insertAttempt(tx, quiz.building, guest, countCritical(questions));
-    if (!id) return (await findLatestAttempt(tx, quiz.building, guest.reservationCode)) ?? notFound();
+    const quizId = (await findCurrentQuizId(tx, building)) ?? notFound();
+    const questions = drawFirstAttempt((await getQuiz(tx, quizId))?.questions ?? notFound());
+    const id = await insertAttempt(tx, building, { ...guest, quizId }, countCritical(questions));
+    if (!id) return (await findLatestAttempt(tx, building, guest.reservationCode)) ?? notFound();
     await freezeQuestions(tx, id, questions);
     return { id, status: "in_progress" };
   });
@@ -97,10 +99,6 @@ async function freezeQuestions(tx: Queryable, attemptId: string, questions: read
   await insertAttemptQuestions(tx, attemptId, frozen);
 }
 
-function countCritical(questions: readonly StoredQuestion[]): number {
-  return questions.filter((question) => question.isCritical).length;
-}
-
 /** Saves or replaces the answer to one question. */
 export async function saveAnswer(
   db: Db,
@@ -128,7 +126,9 @@ export async function submitAttempt(db: Db, attemptId: string, passThresholdPct:
     if (attempt.status === "submitted") return attempt;
 
     const missing = attempt.questions.filter((question) => !question.selectedOptionIds).length;
-    if (missing > 0) throw new AttemptError("unanswered", `${missing} questions have no answer yet`);
+    if (missing > 0) {
+      throw new AttemptError("unanswered", `${missing} ${missing === 1 ? "question has" : "questions have"} no answer yet`);
+    }
 
     const scored = attempt.questions.map((question) => ({ ...question, score: scoreAnswer(question) }));
     const scores = scored.map(({ id, score }) => ({ questionId: id, score, isWrong: score < MAX_SCORE }));

@@ -71,7 +71,7 @@ A Node/TypeScript service that:
 - `DATABASE_URL` set: connects to Postgres (Supabase, pooler connection string) with `pg`.
 - `DATABASE_URL` empty: uses `@electric-sql/pglite` (embedded in-process Postgres, in
   `./.data/pglite` or in memory for tests). Same SQL, zero configuration for the reviewer.
-- Tests always use in-memory PGlite.
+- Tests use in-memory PGlite, except the optional `test/postgres.test.ts` (section 16).
 - Do not use the `@supabase/supabase-js` client or Supabase keys: only the connection string.
 
 ### 4.2 LLM (decided by Pipe, Dec 28)
@@ -193,7 +193,7 @@ Required test vectors (`test/scoring.test.ts`):
    exists for that building and hash, return it. If another building has a quiz with the same hash, its questions are
    copied to a new quiz for this building. The LLM is not called in either case (decided by Pipe, Dec 29).
 2. Split the Markdown by `##` headings: a list of `{section, text}`.
-3. Call the LLM (7.2) with a 20 s timeout (`AbortController`). One retry on timeout or 5xx.
+3. Call the LLM (7.2) with a 20 s timeout (`AbortSignal.timeout`). One retry on timeout or 5xx.
 4. Parse the JSON and validate with Zod (shape) and with `validateQuestion` (content, 7.3).
 5. 12 are requested. If the valid ones do not make a valid bank (11 in total, 8 non-critical): request only the
    missing ones up to 12, at most 2 rounds, passing the already accepted questions in the prompt to avoid repeats. Total budget of about 45 s.
@@ -206,7 +206,7 @@ Required test vectors (`test/scoring.test.ts`):
    non-critical (decided by Pipe, Dec 28 and 29). The bank never goes above 12. If the LLM failed entirely: fallback (7.4).
 7. Save everything in one transaction; record `generation_runs` with what was rejected and why.
 
-### 7.2 Prompt (version `quiz-v4`)
+### 7.2 Prompt (version `quiz-v5`)
 
 System:
 ```
@@ -232,6 +232,8 @@ with consequences (ending the stay, towing, tickets, fines), safety, minors, or 
 those must be "single".
 Use each sentence of the rules for only one question. Distractors must be plausible and must be
 clearly wrong according to the rules (for example the value from another rule).
+The options are shown in another order: never write an option that refers to other options, such as "Both A and B",
+"All of the above" or "None of these".
 Do not repeat these questions: {already_accepted_texts}
 
 Schema:
@@ -240,7 +242,7 @@ Schema:
 "correct" holds 0-based indexes into "options".
 ```
 
-Prompt version: `quiz-v4`. Parameters: `response_format: {type: "json_object"}` always,
+Prompt version: `quiz-v5`. Parameters: `response_format: {type: "json_object"}` always,
 `temperature: 0.3`, `reasoning_effort` from `LLM_REASONING_EFFORT` when it is set. Store `prompt_version` in the quiz.
 
 In the extra rounds the prompt asks only for the critical questions still missing (or for none), and only for the
@@ -253,6 +255,8 @@ A question is rejected, with a reason, if:
 - It does not pass the Zod schema (types, 4 options, indexes 0 to 3 without repeats).
 - `single` without exactly 1 correct option, or `multi` without exactly 2 correct options (decided by Pipe: maximum 2).
 - Repeated options after normalizing, or two options with the same value, such as "10:00 PM" and "10 PM".
+- An option refers to other options, such as "Both A and B", "All of the above" or "None of these", because the options
+  are mixed later (decided by Pipe, Dec 29).
 - `quote` has fewer than 20 characters or does not appear in the normalized Markdown
   (lowercase, no `**`, no backticks, collapsed whitespace, unified quotes and dashes). Quotation marks
   around the quote and its final punctuation are ignored. A heading, the introduction before the first `##`,
@@ -324,13 +328,13 @@ are correct:
 | `GET /health` | Status and DB mode (postgres or pglite) | |
 | `POST /quizzes` `{building?}` (operations key) | Fetches the rules of a building (an id from `HOUSE_RULES_URLS`; the first one by default), returns the existing quiz for the hash or generates one | 400 unknown building, 502 could not fetch, 503 no valid quiz |
 | `GET /quizzes/:id` (operations key) | Operations view: questions, options, correct answers, quotes, `generated_by` | 404 |
-| `POST /attempts` `{quizId, reservationCode, lastName}` | Creates an attempt or returns the open one of this reservation in the building (reload), also if the rules changed after it started | 404 quiz |
+| `POST /attempts` `{quizId, reservationCode, lastName}` | Creates an attempt or returns the open one of this reservation in the building (reload), also if the rules changed after it started. A new attempt uses the current quiz of the building, also when `quizId` is an older one (decided by Pipe, Dec 29) | 404 quiz |
 |  | If that reservation already submitted an attempt in that building, responds 409 with the id of the submitted attempt (does not create another first attempt) | |
 | `GET /attempts/:id` | The rule to pass (`passRule`), the attempt questions with their critical mark and without correct answers or quotes, saved answers, status (decided by Pipe, Dec 29) | 404 |
 | `PUT /attempts/:id/answers/:questionId` `{optionIds}` | Saves or replaces the answer | 409 submitted, 422 option from another question or more marks than `max_selections` |
 | `POST /attempts/:id/submit` | Requires all questions answered (otherwise 422). Grades, freezes and returns score, passed and per-question detail with the correct quote (only here, never before submitting). Repeating returns the same | 404, 422 |
 | `POST /attempts/:id/retake` | New attempt: repeats the missed questions and fills up to 7 from the reserve, non-critical first (section 6); weights by position | 404; 409 `not_submitted`, `already_passed` or `already_retaken` (with the `attemptId` of the retake) |
-| `GET /reports/most-missed?building=&quizId=` | For one building (its id, required; the response has its id and name): questions sorted by miss rate, with times shown, misses, fully right, rate and quoted rule. Only submitted first attempts count. It shows the quiz of the rules that the building has now; an older one with its `quizId` | 400 no building, or not in `HOUSE_RULES_URLS`; 404 the building does not have that quiz |
+| `GET /reports/most-missed?building=&quizId=` | For one building (its id, required; the response has its id and name): questions sorted by miss rate, with times shown, misses, fully right, rate and quoted rule. Only submitted first attempts count. It shows the current quiz: the one for the rules read last, among those that gave a quiz; an older one with its `quizId` | 400 no building, or not in `HOUSE_RULES_URLS`; 404 the building does not have that quiz |
 | `GET /reports/guests?building=&reservationCode=` | For the front desk of one building (required; the response has its id and name): last submitted attempt, last name, passed or not, missed rules | 400 no building or code; 404 nothing submitted |
 
 An id that is not a UUID gets a 400 on every route, and 404 means that the id is valid but nothing has it (decided by
@@ -376,7 +380,7 @@ pre-arrival-quiz/
       repo.ts              SQL for rules, quizzes and attempts
       reports.ts           SQL for the two reports
     reservation.ts         recognizes the same reservation code written in another way
-    attempts.ts            starts, answers and submits an attempt
+    attempts.ts            starts, answers and submits an attempt, and starts its retake
     sources/
       fetchRules.ts        fetches the Markdown and computes its hash
       sections.ts          splits the Markdown by ## sections
@@ -386,7 +390,7 @@ pre-arrival-quiz/
       critical.ts          flags critical questions and invented consequences
       findRule.ts          finds the section and full sentence of a quote
       text.ts              compares texts and numbers by value, not by spelling
-      prompt.ts            prompt text, version quiz-v4
+      prompt.ts            prompt text, version quiz-v5
       generate.ts          builds the bank: LLM, retries, review, fallback
       mixOptions.ts        order of the options, the same every time
       review.ts            compares the reviewer's answers with the correct options
@@ -401,12 +405,10 @@ pre-arrival-quiz/
       views.ts             what a guest sees before and after submitting
       errors.ts            an error with its HTTP status
   test/
-    scoring.test.ts
-    validate.test.ts
-    critical.test.ts
-    deterministic.test.ts
-    draw.test.ts
+    *.test.ts              one file for each module with logic, and one for the API
     flow.test.ts           end-to-end flow with fake LLM and PGlite
+    postgres.test.ts       optional, simultaneous requests on a real Postgres
+    helpers/               test app, database and rules
     fixtures/              fake LLM responses (one broken on purpose)
   data/
     house-rules-harbor-lofts.md
@@ -521,14 +523,14 @@ was left out because of time.
 
 | Topic | Status | Value |
 | --- | --- | --- |
-| Window | Decided (Dec 28) | This window; due Wed Dec 30 5:10 p.m. |
+| Window | Decided (Dec 28) | Due Wed Dec 30 5:10 p.m. |
 | Submission time | Decided by Pipe (Dec 28) | Base in place on Wed Dec 30 at 12:00 noon; after that only details and extras; sent no later than 3:00 p.m. |
 | Language and API | Decided | Node 22.12+, TypeScript strict, Fastify, Zod, Vitest |
 | Database | Decided by Pipe: Supabase; local PGlite proposed without objection | Check with the adversarial review |
 | LLM | Decided by Pipe (Dec 28) | Groq free tier; OpenAI as an alternative in the README |
 | Subtraction in multi | Decided by Pipe (Dec 28) | No subtraction; cap of 2 marks on screen and on the server |
 | Pass threshold | Decided by Pipe (Dec 28) | 75% and no critical question missed |
-| What is critical | Decided by Pipe (Dec 28) | Key phrases in the quote, by code; 4 groups; always single; at most 2, at the end |
+| What is critical | Decided by Pipe (Dec 28) | Key phrases in the full sentence of the quote, by code (updated Dec 29); 4 groups; always single; at most 2, at the end |
 | Questions per attempt | Decided by Pipe (Dec 28) | 7; first attempt the same for everyone |
 | Question bank | Decided by Pipe (Dec 28) | 12 requested per rules version, minimum 11, at least 8 non-critical and at most 4 critical (Dec 29); gaps filled by up to 2 LLM rounds and then the deterministic generator |
 | Fallback without LLM | Decided by Pipe (Dec 28) | In the core |
@@ -565,8 +567,8 @@ Done on the night of Dec 28 (supporting and adversarial agents). Pipe decided th
   cannot change while it is being scored.
 - `test/postgres.test.ts` checks the locks on a real Postgres. It runs only with `TEST_DATABASE_URL`, because
   PGlite runs one transaction at a time and cannot prove them.
-- Most missed: rate = misses / times the question was shown in submitted attempts; by default
-  only first attempts, so retakes do not count twice.
+- Most missed: rate = average of the points lost in submitted attempts, so half of the points is half a miss
+  (updated Dec 29); only first attempts, so retakes do not count twice.
 - `scoring.ts` receives T (total correct options) as a parameter even though today it is always 2, so it
   reads as the brief's literal formula. The 3-mark case (422) is tested in `flow.test.ts`.
 - README: add a short table of the data model and the data flow, because the defense is
@@ -590,7 +592,7 @@ Done on the night of Dec 28 (supporting and adversarial agents). Pipe decided th
   on the full sentence that contains the quote (updated Dec 29): "id" must not match inside "provided".
   False-positive test with the towels sentence from Pine Court and the door code sentence from
   Harbor Lofts (decide case by case in the test what is expected).
-- `buildApp(config)` so tests build the app with their own configuration; `fetchRules`
+- `buildApp(services)` so tests build the app with their own configuration, database and LLM; `fetchRules`
   injectable so tests do not depend on published URLs.
 - Without `LLM_API_KEY`, the app starts with `LLM_PROVIDER=fake` or goes straight to the deterministic
   fallback, and says so in the log. `config.ts` only requires what is essential.

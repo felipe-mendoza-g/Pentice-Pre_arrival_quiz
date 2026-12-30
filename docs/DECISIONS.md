@@ -7,8 +7,7 @@ Each one says who made it and why.
 
 | Topic | Decision | Who | Why |
 | --- | --- | --- | --- |
-| Window | Do the challenge in this window, without asking for another date | Pipe | Asking for a date could count against him in the process |
-| Time | Base in place Wed Dec 30 at 12:00 noon Bogota time; then details and extras without a hard cutoff; submission no later than 3:00 p.m. Bogota time | Pipe | Arrive calm; the real deadline is 5:10 p.m. |
+| Time | Base in place Wed Dec 30 at 12:00 noon Bogota time; then details and extras without a hard cutoff; submission no later than 3:00 p.m. Bogota time | Pipe | Leaves time for a last review; the deadline is 5:10 p.m. |
 | Extras | In this order: second reviewer LLM (one call for the whole bank, to stay under Groq's token limit), retake, notice for guests with old rules, web screen (updated Dec 29). The first two were built; the last two are next steps, not built (Dec 29) | Pipe | The no-LLM fallback and the per-guest report moved to the core |
 | Bank and critical questions | Move to the core (phases 2 and 5) | Pipe, on Claude's proposal | The pass rule needs the critical questions and each attempt draws its questions from the bank |
 
@@ -46,7 +45,7 @@ Each one says who made it and why.
 | Questions per attempt | 7, from a bank of 12 (5 in reserve) | Pipe, with the two agents | Leaves new questions for a retake and the guest takes less time |
 | First attempt | Always the same 7 questions for everyone, no randomness | Pipe | Reproducibility and a comparable most-failed report |
 | Retake | Only one (extra E1), only for guests who did not pass; repeats the failed ones and fills up to 7 with random non-critical questions from the reserve, then with critical ones from the reserve if those run out, never more than 2 critical per attempt (updated Dec 29) | Pipe | A guest who passed could lose the result. It reinforces what was failed without repeating what was right |
-| Critical questions | Decided by code by searching for phrases in the citation (consequences, safety, minors, identity or access); always single answer; at most 2 per attempt, at the end | Pipe, with the two agents | Does not depend on the LLM and can be tested |
+| Critical questions | Decided by code by searching for phrases in the full sentence that contains the quote (updated Dec 29) (consequences, safety, minors, identity or access); always single answer; at most 2 per attempt, at the end | Pipe, with the two agents | Does not depend on the LLM and can be tested |
 | Time | 4 hours is a guide, not a hard limit; honest TIME SPENT | Pipe | The email says "about 4 hours" |
 | Security | The guest view never includes the correct answers or the quoted rules; correct answers are shown only on submit and only for that attempt; random IDs; operations key for operations views and reports; only the configured buildings are accepted; validation of everything that comes in | Pipe asked for security; details proposed by Claude | So the answers are not visible and the API does not give information away |
 | No-LLM fallback | In the core | Pipe, on the adversarial agent's proposal | Without it, new rules with the LLM down give an error, and the brief grades the fallback |
@@ -60,15 +59,15 @@ Each one says who made it and why.
 | Retake fill | Critical questions from the reserve are used when non-critical ones run out, at most 2 critical per attempt | Claude, approved by Pipe | Filling only with non-critical questions could leave a retake of 3 |
 | Failed generation after a rules change | SPEC 7.4: same-content quiz or no-LLM generator, never a quiz from old rules | Claude, approved by Pipe | DECISIONS and SPEC contradicted each other |
 | LLM model | `openai/gpt-oss-120b` on Groq, set in `LLM_MODEL`, never in the code | Claude, approved by Pipe | Production model with no shutdown date listed on Dec 29; supports strict JSON schema output |
-| Skill `mcollina/skills/fastify-best-practices` | Approved and installed in `.claude/skills/` | Claude, approved by Pipe | Guidance for the API: routes, validation, errors and tests with `inject()` (phase 6) |
-| Skill `antfu/skills/vitest` | Approved and installed in `.claude/skills/` | Claude, approved by Pipe | Guidance for writing the tests (from phase 1) |
+| Skill `mcollina/skills/fastify-best-practices` | Used by Claude Code during the build | Claude, approved by Pipe | Guidance for the API: routes, validation, errors and tests with `inject()` (phase 6) |
+| Skill `antfu/skills/vitest` | Used by Claude Code during the build | Claude, approved by Pipe | Guidance for writing the tests (from phase 1) |
 | Commits and pushes | Claude commits and pushes to its `claude/` branch at the end of each phase, after Pipe's ok at the pause; never to `main` without asking | Pipe | Work is saved per phase and Pipe controls `main` |
-| `docs/LEARNINGS.md` | Stays in the repo while it is private; removed from the whole git history before publishing | Claude, approved by Pipe | Cloud sessions start from a fresh clone and need the file |
+| What is not published | The working notes, the PDF of the brief and `.claude/skills` are removed from the repo and its history. `CLAUDE.md`, the rules that the AI worked with, stays (Dec 29) | Pipe | The notes are internal, and the PDF and the skills belong to others |
 | Pass threshold comparison | The percentage rounded to one decimal is compared with 75, so 74.96% is shown as 75.0% and passes; critical questions must still all be correct | Pipe, on Claude's proposal | What the guest sees matches the result |
 | Scores and weights in the database | `double precision`, not `numeric` | Claude, approved by Pipe | `numeric` arrives as text and breaks the scoring math |
 | Critical from the full sentence | A question is critical when the full sentence that contains its quote has a critical phrase | Claude, approved by Pipe | A partial quote such as "Two noise complaints in one stay" hid that the stay ends |
 | Section set by code | The section comes from where the quote is found, not from the LLM | Claude, approved by Pipe | A wrong but existing section was accepted |
-| Near repeats | The same rule with the same correct answer is rejected even if the wording changes | Claude, approved by Pipe | A retake could repeat something the guest already got right |
+| Near repeats | The same rule with the same correct answer is rejected even if the wording changes. Replaced by "One question per rule sentence", below (Dec 29) | Claude, approved by Pipe | A retake could repeat something the guest already got right |
 | Options with the same value | Options such as "10:00 PM" and "10 PM" in one question are rejected | Claude, approved by Pipe | A guest could be right and score 0 |
 | Extra LLM rounds | They stop when the bank is valid (11 questions, 8 non-critical), even if there are not 12 | Pipe, on Claude's proposal | Question 12 is optional and could add up to 40 seconds of waiting |
 | Prompt of the extra rounds | Asks only for the critical questions still missing, and for a "multi" one only when there is room for a non-critical one | Pipe, on Claude's proposal | A round of one question asked for a "multi" that also had to be critical, which is always "single" |
@@ -96,6 +95,9 @@ Each one says who made it and why.
 | Malformed ids | 400, not 404 | Pipe, on Claude's proposal | It tells "badly written" apart from "does not exist" |
 | Same quiz requested twice at once | The requests share one generation | Claude, reported to Pipe | A request that hit the Groq limit could store the quiz without LLM and discard the good one |
 | Logs | Requests are logged without the query string, and unexpected errors with only their name, code, message and stack | Claude, reported to Pipe | Database errors carry the values of the row, such as the last name |
+| Options about other options | "Both A and B", "All of the above" and similar are forbidden in the prompt and rejected in the validation | Pipe | The options are mixed later, so they would point to the wrong ones |
+| New guest with an old link | The attempt uses the current quiz of the building: the one for the rules read last, among those that gave a quiz | Pipe, on Claude's proposal | The guest would answer about rules that no longer apply |
+| Which rules are the current ones | The ones downloaded last, not the ones whose quiz was stored last | Pipe, on Claude's proposal | A slow generation of old rules could end after the one of the new rules |
 | Graphify | Not used | Pipe | Not needed for this project |
 
 ## Open

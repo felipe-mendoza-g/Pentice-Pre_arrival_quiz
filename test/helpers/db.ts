@@ -9,8 +9,12 @@ export async function openTestDb(): Promise<Db> {
   return db;
 }
 
+// Always later than the one before, also inside one millisecond.
+let lastDownload = Date.now();
+
 export function rulesFrom(markdown: string, building = "test-building", url = `https://example.com/${building}.md`) {
-  return { building, url, markdown, contentHash: createHash("sha256").update(markdown.trimEnd()).digest("hex") };
+  const contentHash = createHash("sha256").update(markdown.trimEnd()).digest("hex");
+  return { building, url, markdown, contentHash, fetchedAt: new Date(++lastDownload) };
 }
 
 /** Counts its calls, to check that a stored quiz does not use the LLM. */

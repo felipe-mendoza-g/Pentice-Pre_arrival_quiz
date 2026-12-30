@@ -3,8 +3,8 @@ import { addToBank, countCritical, isBankReady, MAX_BANK, MAX_CRITICAL, topUpBan
 import { deterministicQuestions } from "./deterministic.ts";
 import { mixOptions } from "./mixOptions.ts";
 import { buildPrompt, buildReviewPrompt, PROMPT_VERSION } from "./prompt.ts";
-import { type Disagreement, findDisagreements, markedOptions } from "./review.ts";
-import { type RejectReason, type ValidQuestion, validateLlmOutput } from "./validate.ts";
+import { type Disagreement, findDisagreements } from "./review.ts";
+import { correctOptions, type RejectReason, type ValidQuestion, validateLlmOutput } from "./validate.ts";
 
 export interface RejectedQuestion {
   reason: RejectReason | "critical_limit" | "reviewer_disagrees";
@@ -194,7 +194,7 @@ function completeWithoutLlm(bank: readonly ValidQuestion[], markdown: string): V
 
 /** Has what a person needs to check who was right. */
 function describeDisagreement({ question, chosen }: Disagreement): RejectedQuestion {
-  return { reason: "reviewer_disagrees", text: question.text, marked: markedOptions(question), chosen };
+  return { reason: "reviewer_disagrees", text: question.text, marked: correctOptions(question), chosen };
 }
 
 function describeOutcome(bank: readonly ValidQuestion[], fromLlm: number): GenerationRun["outcome"] {

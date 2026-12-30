@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createLlmClient, type LlmClient, LlmError, type LlmPrompt } from "../src/llm/client.ts";
 import { generateBank } from "../src/quiz/generate.ts";
 import type { DraftQuestion } from "../src/quiz/schema.ts";
@@ -78,6 +78,25 @@ describe("generateBank with a working LLM", () => {
     expect(bank?.length).toBeGreaterThanOrEqual(11);
   });
 
+  it("asks in the extra round only for the critical questions that are missing", async () => {
+    const critical = harborQuestions.slice(8);
+    const { llm, prompts } = scriptedLlm(answer(critical.slice(0, 3)), answer(harborQuestions));
+    await generateBank(harborLofts, llm);
+
+    expect(prompts[0]?.user).toContain("At least 4 questions must be about rules");
+    expect(prompts[1]?.user).toContain("Write 9 questions.");
+    expect(prompts[1]?.user).toContain("At least 1 question must be about rules");
+  });
+
+  it("does not ask for multi questions in the extra round when the bank has 2", async () => {
+    const multi = harborQuestions.filter((question) => question.kind === "multi").slice(0, 2);
+    const { llm, prompts } = scriptedLlm(answer(multi), answer(harborQuestions));
+    await generateBank(harborLofts, llm);
+
+    expect(prompts[1]?.user).toContain("Write 10 questions.");
+    expect(prompts[1]?.user).not.toContain('must be "multi"');
+  });
+
   it("does not ask for question 12 when 11 already make a valid bank", async () => {
     const { llm, prompts } = scriptedLlm(answer(harborQuestions.slice(0, 11)));
     const { bank, run } = await generateBank(harborLofts, llm);
@@ -111,6 +130,27 @@ describe("generateBank with a working LLM", () => {
     expect(bank).toHaveLength(12);
     expect(criticalCount(bank)).toBe(4);
     expect(run.rejected).toEqual([{ reason: "critical_limit", text: extra.text }]);
+  });
+});
+
+describe("the default time limits", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("give 20 seconds to each call and 45 to all of them", async () => {
+    let clock = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+    const waits = vi.spyOn(AbortSignal, "timeout");
+    const { llm } = scriptedLlm();
+    const slowLlm: LlmClient = {
+      ...llm,
+      complete: (prompt, signal) => {
+        clock += 18_000;
+        return llm.complete(prompt, signal);
+      },
+    };
+    await generateBank(harborLofts, slowLlm);
+
+    expect(waits.mock.calls).toEqual([[20_000], [20_000], [9_000]]);
   });
 });
 

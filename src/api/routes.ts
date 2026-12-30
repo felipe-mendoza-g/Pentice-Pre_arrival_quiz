@@ -21,10 +21,10 @@ export interface Services {
   fetchRules: (url: string) => Promise<FetchedRules>;
 }
 
-const id = z.uuid().toLowerCase();
-const idParams = z.object({ id });
-const answerParams = z.object({ id, questionId: id });
-const answerBody = z.strictObject({ optionIds: z.array(id) });
+const uuid = z.uuid().toLowerCase();
+const idParams = z.object({ id: uuid });
+const answerParams = z.object({ id: uuid, questionId: uuid });
+const answerBody = z.strictObject({ optionIds: z.array(uuid) });
 
 const shortText = z
   .string()
@@ -33,7 +33,7 @@ const shortText = z
   .max(100, "must have at most 100 characters")
   .regex(/^[^\p{Cc}\p{Surrogate}]*$/u, "must not have control characters");
 const reservationCode = shortText.refine((code) => reservationKey(code) !== "", "must have letters or digits");
-const guestBody = z.strictObject({ quizId: id, reservationCode, lastName: shortText });
+const guestBody = z.strictObject({ quizId: uuid, reservationCode, lastName: shortText });
 
 export function registerRoutes(app: FastifyInstance, services: Services): void {
   const { db, config } = services;
@@ -96,13 +96,16 @@ function registerOperationsRoutes(app: FastifyInstance, { config, db, llm, fetch
 
   // Requests for the same quiz at the same time share one generation, which also saves LLM calls.
   const inProgress = new Map<string, Promise<PublishedQuiz>>();
-  function publishOnce(rules: BuildingRules): Promise<PublishedQuiz> {
+  async function publishOnce(rules: BuildingRules): Promise<PublishedQuiz> {
     const key = `${rules.building} ${rules.contentHash}`;
+    const publish = () => getQuizForRules(db, rules, llm, { timeoutMs: config.llm.timeoutMs });
     const running = inProgress.get(key);
-    if (running) return running;
-    const started = getQuizForRules(db, rules, llm, { timeoutMs: config.llm.timeoutMs }).finally(() =>
-      inProgress.delete(key),
-    );
+    if (running) {
+      const result = await running;
+      // The quiz is stored by now. Asking for it saves the time of this download, which can be the latest one.
+      return result.quizId ? publish() : result;
+    }
+    const started = publish().finally(() => inProgress.delete(key));
     inProgress.set(key, started);
     return started;
   }
@@ -121,9 +124,9 @@ function registerOperationsRoutes(app: FastifyInstance, { config, db, llm, fetch
 
 function registerReportRoutes(app: FastifyInstance, { config, db }: Services): void {
   // Every report is about one building, because two buildings can use the same reservation code.
-  const building = configuredBuilding(config);
-  const mostMissedQuery = z.strictObject({ building, quizId: id.optional() });
-  const guestReportQuery = z.strictObject({ building, reservationCode });
+  const buildingId = configuredBuilding(config);
+  const mostMissedQuery = z.strictObject({ building: buildingId, quizId: uuid.optional() });
+  const guestReportQuery = z.strictObject({ building: buildingId, reservationCode });
 
   app.get("/reports/most-missed", async (request) => {
     const { building, quizId } = mostMissedQuery.parse(request.query);

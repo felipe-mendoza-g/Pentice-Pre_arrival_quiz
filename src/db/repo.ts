@@ -77,6 +77,16 @@ export async function findQuizBySource(db: Queryable, sourceId: string): Promise
   return rows[0]?.id;
 }
 
+/** The quiz of the rules that were read last, among the ones that gave a quiz. */
+export async function findCurrentQuizId(db: Queryable, building: string): Promise<string | undefined> {
+  const rows = await db.query<{ id: string }>(
+    `select q.id from quizzes q join sources s on s.id = q.source_id
+     where s.building = $1 order by s.fetched_at desc limit 1`,
+    [building],
+  );
+  return rows[0]?.id;
+}
+
 /** From any building. */
 export async function findQuizByContent(db: Queryable, contentHash: string): Promise<string | undefined> {
   const rows = await db.query<{ id: string }>(
@@ -87,12 +97,17 @@ export async function findQuizByContent(db: Queryable, contentHash: string): Pro
   return rows[0]?.id;
 }
 
-/** Until the transaction ends, another one with the same building and rules waits here. */
+/**
+ * Until the transaction ends, another one with the same building and rules waits here. It keeps the time of the
+ * download, because a slow generation can end after the one of newer rules.
+ */
 export async function saveSource(db: Queryable, rules: BuildingRules): Promise<string> {
   const rows = await db.query<{ id: string }>(
-    `insert into sources (building, url, content_hash, raw_markdown) values ($1, $2, $3, $4)
-     on conflict (building, content_hash) do update set url = excluded.url, fetched_at = now() returning id`,
-    [rules.building, rules.url, rules.contentHash, rules.markdown],
+    `insert into sources (building, url, content_hash, raw_markdown, fetched_at) values ($1, $2, $3, $4, $5)
+     on conflict (building, content_hash) do update
+       set url = excluded.url, fetched_at = greatest(sources.fetched_at, excluded.fetched_at)
+     returning id`,
+    [rules.building, rules.url, rules.contentHash, rules.markdown, rules.fetchedAt],
   );
   return firstId(rows);
 }

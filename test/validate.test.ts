@@ -161,6 +161,35 @@ describe("validateQuestion", () => {
     expect(verdict({ ...validQuestion, options })).toBe("accepted");
   });
 
+  it("does not take a percentage and an amount as the same value", () => {
+    expect(verdict({ ...validQuestion, options: ["10:00 PM", "$25", "25%", "11:00 PM"] })).toBe("accepted");
+    expect(verdict({ ...validQuestion, options: ["10:00 PM", "25 percent", "25 %", "11:00 PM"] })).toBe("repeated_options");
+  });
+
+  // The options are shown in another order, so these would point to the wrong ones.
+  it.each([
+    "Both A and B", "A and C", "A, B and C", "A & B", "Neither A nor B.", "Only (A) and (B)", "Both A and B are correct",
+    "Option A", "The same as option B", "Options 1 and 2",
+    "All of the above", "None of the above.", "All the above", "Any of these", "None of these", "Both of them",
+    "None of the other options", "All of the answers", "The options above", "None of these are allowed",
+    "Only A", "A only", "A and B only", "A and/or B", "Same as A", "Both 1 and 2", "Options A, B and C",
+    "Both are correct", "All are correct.", "All apply", "Two of the above", "The first two options",
+    "None of the listed options", "All of the previous", "Every option above",
+  ])("rejects the option %j, which refers to other options", (option) => {
+    const options = ["10:00 PM", "At sunset", "11:00 PM", option];
+    expect(verdict({ ...validQuestion, options })).toBe("refers_to_options");
+  });
+
+  it.each([
+    "Both visitors and guests", "All of the guests", "None of the other guests", "Any of the two front doors",
+    "Answer a call from the front desk", "The apartment above", "Level B1", "Building A and the garage", "A call and a text", "C",
+    "Both of them on the kitchen counter", "Any of those staying overnight", "None of these areas", "1 or 2", "Only 2",
+    "None above the second floor", "Both are allowed", "Answer 2 questions", "None",
+  ])("accepts the option %j, which does not", (option) => {
+    const options = ["10:00 PM", "At sunset", "11:00 PM", option];
+    expect(verdict({ ...validQuestion, options })).toBe("accepted");
+  });
+
   describe("quote", () => {
     const petsQuestion = {
       text: "Can you bring your cat?",

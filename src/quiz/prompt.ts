@@ -2,7 +2,7 @@ import type { LlmPrompt } from "../llm/client.ts";
 import type { DraftQuestion } from "./schema.ts";
 
 /** Covers both prompts of this file. */
-export const PROMPT_VERSION = "quiz-v4";
+export const PROMPT_VERSION = "quiz-v5";
 
 const SYSTEM = `You write short pre-arrival quizzes for short-term rental guests.
 Use ONLY the house rules provided. Never use outside knowledge.
@@ -37,6 +37,8 @@ Each question: exactly 4 options. "single" has exactly 1 correct option. "multi"
 correct options. ${multiRequest(multiCount)}${criticalRequest(criticalCount)}
 Use each sentence of the rules for only one question. Distractors must be plausible and must be
 clearly wrong according to the rules (for example the value from another rule).
+The options are shown in another order: never write an option that refers to other options, such as "Both A and B",
+"All of the above" or "None of these".
 Do not repeat these questions: ${acceptedTexts.length > 0 ? JSON.stringify(acceptedTexts) : "none"}
 
 Schema:

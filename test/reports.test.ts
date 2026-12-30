@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Db } from "../src/db/client.ts";
 import { saveAnswer, startRetake, submitAttempt } from "../src/attempts.ts";
+import { getMostMissed } from "../src/db/reports.ts";
 import { getAttempt, getQuiz, type StoredQuestion } from "../src/db/repo.ts";
+import { getQuizForRules } from "../src/quiz/publish.ts";
 import { BROKEN, buildTestApp, HARBOR, OPS, PINE } from "./helpers/app.ts";
 import { openTestDb, rulesFrom } from "./helpers/db.ts";
 import { pineCourt } from "./helpers/house-rules.ts";
@@ -121,6 +123,20 @@ describe("GET /reports/most-missed", () => {
     expect(await create()).toBe(old);
     expect(await shownQuiz()).toBe(old);
     await versionsApp.close();
+    await versionsDb.close();
+  });
+
+  it("does not go back to old rules when their slow generation ends after a newer one", async () => {
+    const versionsDb = await openTestDb();
+    const readFirst = rulesFrom(pineCourt, PINE);
+    const readLater = rulesFrom(pineCourt.replace("3:00 PM", "2:00 PM"), PINE);
+    const current = await getQuizForRules(versionsDb, readLater, undefined);
+    await getQuizForRules(versionsDb, readFirst, undefined);
+    expect((await getMostMissed(versionsDb, PINE))?.quizId).toBe(current.quizId);
+
+    // An old download of the current rules does not make them older either.
+    await getQuizForRules(versionsDb, { ...readLater, fetchedAt: new Date(0) }, undefined);
+    expect((await getMostMissed(versionsDb, PINE))?.quizId).toBe(current.quizId);
     await versionsDb.close();
   });
 

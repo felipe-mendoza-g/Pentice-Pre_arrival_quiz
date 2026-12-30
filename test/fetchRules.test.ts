@@ -15,9 +15,22 @@ describe("fetchRules", () => {
 
     expect(rules).toEqual({
       url: RULES_URL,
+      fetchedAt: expect.any(Date),
       markdown: MARKDOWN,
       contentHash: "653ab697bc90d24b491c48b5d0838377e20d1a05b890580acc544761cf02ac49",
     });
+  });
+
+  it("says when the download started, not when it ended", async () => {
+    const before = Date.now();
+    const slowFetch = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return textResponse(MARKDOWN);
+    };
+    const { fetchedAt } = await fetchRules(RULES_URL, { fetchFn: slowFetch });
+
+    expect(fetchedAt.getTime()).toBeGreaterThanOrEqual(before);
+    expect(fetchedAt.getTime()).toBeLessThan(before + 40);
   });
 
   it("gives the same hash with or without the final newline", async () => {

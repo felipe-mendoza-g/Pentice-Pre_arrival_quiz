@@ -1,4 +1,4 @@
-import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
+import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { ZodError } from "zod";
 import { ApiError } from "./api/errors.ts";
 import { registerRoutes, type Services } from "./api/routes.ts";
@@ -17,18 +17,22 @@ const ATTEMPT_STATUS: Record<AttemptErrorKind, number> = {
 
 /** Builds the API without opening a port, so that tests can use it directly. It logs only when logTo is given. */
 export function buildApp(services: Services, logTo?: { write(line: string): void }): FastifyInstance {
-  const app = Fastify({ logger: logTo ? { stream: logTo, serializers: { req: describeRequest } } : false });
+  const logger = logTo ? { stream: logTo, serializers: { req: describeRequest } } : false;
+  // A URL that Fastify cannot read fails before the error handler, so it needs the function here too.
+  const app = Fastify({ logger, frameworkErrors: sendError });
   app.setNotFoundHandler(() => {
     throw new ApiError(404, "not_found", "This route does not exist");
   });
-  app.setErrorHandler((error, request, reply) => {
-    const known = toApiError(error);
-    if (!known) request.log.error({ err: describeError(error) });
-    const { status, code, message, details } = known ?? new ApiError(500, "internal", "Something went wrong");
-    return reply.status(status).send({ error: code, message, ...details });
-  });
+  app.setErrorHandler(sendError);
   registerRoutes(app, services);
   return app;
+}
+
+function sendError(error: unknown, request: FastifyRequest, reply: FastifyReply) {
+  const known = toApiError(error);
+  if (!known) request.log.error({ err: describeError(error) });
+  const { status, code, message, details } = known ?? new ApiError(500, "internal", "Something went wrong");
+  return reply.status(status).send({ error: code, message, ...details });
 }
 
 /** Without the query string, which can have a reservation code. */

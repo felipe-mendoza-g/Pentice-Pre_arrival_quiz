@@ -17,4 +17,5 @@ Bogota time. Planning on Dec 28 is not included in this table.
 | 9. README | 2026-12-29 | 16:35 | 16:47 | Includes the wait for Pipe's ok |
 | E3. Second LLM that reviews the questions | 2026-12-29 | 16:47 | 17:31 | Includes the tests with real questions and two pauses with Pipe |
 | E1. Retake | 2026-12-29 | 17:31 | 17:44 | Includes the wait for Pipe's ok |
-| Full review before the submission | 2026-12-29 | 17:44 | | |
+| Full review before the submission | 2026-12-29 | 17:44 | 19:04 | Two reviews, the fixes that Pipe chose and the wait for Pipe's ok |
+| Old rules and retry of the LLM | 2026-12-29 | 19:04 | | |

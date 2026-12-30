@@ -8,6 +8,7 @@ create table if not exists sources (
   url text not null,
   content_hash text not null,
   raw_markdown text not null,
+  -- The last download of these rules. The latest one of a building gives its current quiz.
   fetched_at timestamptz not null default now(),
   unique (building, content_hash)
 );

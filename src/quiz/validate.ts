@@ -1,13 +1,14 @@
 import { inventsConsequence, isCriticalRule } from "./critical.ts";
 import { cleanQuote, findRule, type Rule } from "./findRule.ts";
 import { type DraftQuestion, draftQuestionSchema, llmAnswerSchema } from "./schema.ts";
-import { findNumbers, normalizeText, optionKey } from "./text.ts";
+import { findNumbers, normalizeText, optionKey, refersToOptions } from "./text.ts";
 
 export type RejectReason =
   | "invalid_json"
   | "invalid_shape"
   | "wrong_correct_count"
   | "repeated_options"
+  | "refers_to_options"
   | "quote_too_short"
   | "quote_not_found"
   | "number_not_in_quote"
@@ -85,6 +86,7 @@ export function validateLlmOutput(
 function findFormProblem({ kind, correct, options, quote }: DraftQuestion): RejectReason | undefined {
   if (correct.length !== CORRECT_COUNT[kind]) return "wrong_correct_count";
   if (new Set(options.map(optionKey)).size < options.length) return "repeated_options";
+  if (options.some(refersToOptions)) return "refers_to_options";
   if (cleanQuote(quote).length < MIN_QUOTE_LENGTH) return "quote_too_short";
   return undefined;
 }
@@ -100,7 +102,8 @@ function isSameQuestion(question: DraftQuestion, rule: Rule, other: DraftQuestio
   return findRule(markdown, other.quote)?.sentences.some((sentence) => rule.sentences.includes(sentence)) ?? false;
 }
 
-function correctOptions({ options, correct }: DraftQuestion): string[] {
+/** The options marked as correct, in the order of the question. */
+export function correctOptions({ options, correct }: DraftQuestion): string[] {
   return options.filter((_option, index) => correct.includes(index));
 }
 

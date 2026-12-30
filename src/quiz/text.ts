@@ -57,7 +57,31 @@ export function numbersKey(text: string): string {
 /** Two options with the same key say the same, such as "10:00 PM" and "10 PM." */
 export function optionKey(option: string): string {
   return unifyNumbers(normalizeText(option))
+    // Other symbols are ignored, but "25%" is not "$25".
+    .replace(/\s*%/g, " percent")
     .replace(/[^\p{L}\p{N}:.]+/gu, " ")
     .replace(/\.(?!\d)/g, "")
     .trim();
+}
+
+const OPTION_REFERENCES = [
+  // "Both A and B", "A, B or C are correct", "A and B only"
+  /^((only|just|both|either|neither) )?[a-d]( ((and|or|nor|and or) )?[a-d])+( only)?( (is|are) \w+)?$/,
+  // "Only A", "same as A", "both 1 and 2". But "only 2" and "1 or 2" can be normal answers.
+  /^((only|just|(the )?same as) [a-d]|[a-d] only|both [1-4] and [1-4])$/,
+  // "Option A", "options 1, 2 and 3"
+  /\b(options?|answers?|choices?) [a-d1-4]( ((and|or|nor) )?[a-d1-4])*$/,
+  // "The options above", "the first two options"
+  /\b(options|answers|choices) (above|below)\b/,
+  /\b(first|last) ([1-4] )?(options|answers|choices)\b/,
+  // "All of the above", "none of these", "two of the other options". But "none of these areas" is a normal answer.
+  /\b(all|any|both|none|neither|either|every|[1-4])( of)?( the)? (above|previous|these|those|them|((other|listed) )?(options?|answers?|choices?)( above)?)( apply| (is|are) (correct|right|true|allowed))?$/,
+  // "Both are correct", "all apply"
+  /^(all|both|none|neither) (apply|(is|are) (correct|right|true))$/,
+];
+
+/** An option about other options, such as "Both A and B", is wrong or unclear once the options are mixed. */
+export function refersToOptions(option: string): boolean {
+  const key = optionKey(option);
+  return OPTION_REFERENCES.some((reference) => reference.test(key));
 }

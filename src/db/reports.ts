@@ -1,5 +1,7 @@
-import type { Queryable } from "./client.ts";
 import { reservationKey } from "../reservation.ts";
+import { MAX_SCORE } from "../scoring.ts";
+import type { Queryable } from "./client.ts";
+import { findCurrentQuizId } from "./repo.ts";
 
 export interface MissedQuestion {
   id: string;
@@ -22,7 +24,7 @@ export interface MostMissedReport {
 }
 
 /**
- * The report of one quiz of a building: the given one, or the one for the rules that the building has now.
+ * The report of one quiz of a building: the given one, or the current one.
  * Only submitted first attempts count, so that a guest with a retake counts once. Only questions that some guest
  * saw are listed.
  */
@@ -31,13 +33,15 @@ export async function getMostMissed(
   building: string,
   quizId?: string,
 ): Promise<MostMissedReport | undefined> {
+  const shownId = quizId ?? (await findCurrentQuizId(db, building));
+  if (!shownId) return undefined;
   const [quiz] = await db.query<Omit<MostMissedReport, "questions">>(
     `select q.id as "quizId",
        (select count(*)::int from attempts
         where quiz_id = q.id and status = 'submitted' and attempt_no = 1) as "submittedAttempts"
      from quizzes q join sources s on s.id = q.source_id
-     where s.building = $1 and ($2::uuid is null or q.id = $2) order by s.fetched_at desc limit 1`,
-    [building, quizId ?? null],
+     where s.building = $1 and q.id = $2`,
+    [building, shownId],
   );
   if (!quiz) return undefined;
   const questions = await db.query<MissedQuestion>(
@@ -45,14 +49,14 @@ export async function getMostMissed(
        count(*)::int as "timesShown",
        count(*) filter (where a.is_wrong)::int as misses,
        count(*) filter (where not a.is_wrong)::int as "fullyRight",
-       round((avg(1 - a.score / 4) * 100)::numeric, 1)::double precision as "missRatePct"
+       round((avg(1 - a.score / $2) * 100)::numeric, 1)::double precision as "missRatePct"
      from answers a
      join attempts t on t.id = a.attempt_id and t.status = 'submitted' and t.attempt_no = 1
      join questions q on q.id = a.question_id
      where t.quiz_id = $1
      group by q.id
-     order by avg(1 - a.score / 4) desc, q.position`,
-    [quiz.quizId],
+     order by avg(1 - a.score / $2) desc, q.position`,
+    [quiz.quizId, MAX_SCORE],
   );
   return { ...quiz, questions };
 }

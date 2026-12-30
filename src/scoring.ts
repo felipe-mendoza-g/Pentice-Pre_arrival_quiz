@@ -21,7 +21,8 @@ export interface AttemptResult {
   passed: boolean;
 }
 
-const MAX_SCORE = 4;
+/** Points of a question with every correct option marked. */
+export const MAX_SCORE = 4;
 const WEIGHT_GROWTH = 1.1;
 
 /** Counts how many marked options are correct and incorrect. A repeated id counts once. */

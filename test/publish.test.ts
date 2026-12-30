@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Db } from "../src/db/client.ts";
 import { migrate } from "../src/db/migrate.ts";
 import { getQuiz, type StoredQuestion } from "../src/db/repo.ts";
+import { deterministicQuestions } from "../src/quiz/deterministic.ts";
 import { getQuizForRules } from "../src/quiz/publish.ts";
 import { countingLlm, openTestDb, rulesFrom } from "./helpers/db.ts";
 import { harborLofts, pineCourt } from "./helpers/house-rules.ts";
@@ -39,7 +40,7 @@ describe("getQuizForRules", () => {
     const quiz = await getQuiz(db, quizId ?? "");
 
     expect(reused).toBe(false);
-    expect(quiz).toMatchObject({ generatedBy: "llm", model: "test-model", promptVersion: "quiz-v4" });
+    expect(quiz).toMatchObject({ generatedBy: "llm", model: "test-model", promptVersion: "quiz-v5" });
     expect(quiz?.questions.map((question) => question.position)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
     for (const [index, draft] of JSON.parse(harborAnswer).questions.entries()) {
       const stored = quiz?.questions[index];
@@ -152,6 +153,16 @@ describe("getQuizForRules", () => {
     expect(results.map((result) => result.reused).sort()).toEqual([false, true]);
     expect(await count("quizzes")).toBe(quizzes + 1);
     expect(await count("generation_runs")).toBe(runs + 2);
+  });
+
+  it("does not leave the correct option in the place where the generator without LLM writes it", async () => {
+    const written = new Map(deterministicQuestions(pineCourt).map(({ text, options }) => [text, options]));
+    const { quizId } = await getQuizForRules(db, rulesFrom(pineCourt), undefined);
+    const questions = (await getQuiz(db, quizId ?? ""))?.questions ?? [];
+    const moved = questions.filter(({ text, options }) => options.map((o) => o.text).join() !== written.get(text)?.join());
+
+    expect(questions.length).toBeGreaterThanOrEqual(11);
+    expect(moved.length).toBeGreaterThan(questions.length / 2);
   });
 
   it("does not leave the correct option in the place where the LLM wrote it", async () => {

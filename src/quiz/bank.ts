@@ -5,8 +5,8 @@ export const MAX_CRITICAL = 4;
 const MIN_BANK = 11;
 const MIN_NORMAL = 8;
 
-export function countCritical(bank: readonly ValidQuestion[]): number {
-  return bank.filter((question) => question.isCritical).length;
+export function countCritical(questions: readonly { isCritical: boolean }[]): number {
+  return questions.filter((question) => question.isCritical).length;
 }
 
 /** Enough questions for a first attempt of 7 and a retake of at least 5. */

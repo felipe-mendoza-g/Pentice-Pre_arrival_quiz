@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { saveAnswer, startAttempt, startRetake, submitAttempt } from "../src/attempts.ts";
 import type { Db } from "../src/db/client.ts";
 import { getAttempt, getQuiz, type StoredQuestion } from "../src/db/repo.ts";
@@ -26,6 +26,8 @@ beforeAll(async () => {
   quizId = (await getQuizForRules(db, rulesFrom(harborLofts), countingLlm(harborAnswer).llm)).quizId ?? "";
   drawn = drawFirstAttempt((await getQuiz(db, quizId))?.questions ?? []);
 });
+// Some tests change the rules of the building. The first rules are the current ones again for the next test.
+afterEach(() => getQuizForRules(db, rulesFrom(harborLofts), undefined));
 afterAll(() => db.close());
 
 const newGuest = () => ({ quizId, reservationCode: `HB-${++guestNumber}`, lastName: "Lopez" });
@@ -104,6 +106,18 @@ describe("startAttempt", () => {
     await answerAll(id);
     await submitAttempt(db, id, PASS);
     expect(await startAttempt(db, newQuiz)).toEqual({ id, status: "submitted" });
+  });
+
+  it("starts a new guest with the current quiz of the building, also with the link of an older one", async () => {
+    const changed = harborLofts.replace("4:00 PM", "5:00 PM");
+    const old = await getQuizForRules(db, rulesFrom(harborLofts, "changing"), undefined);
+    const current = await getQuizForRules(db, rulesFrom(changed, "changing"), undefined);
+    const guest = { quizId: old.quizId ?? "", reservationCode: "NEW-1", lastName: "Lopez" };
+    const { id } = await startAttempt(db, guest);
+
+    expect(current.quizId).not.toBe(old.quizId);
+    expect(await getAttempt(db, id)).toMatchObject({ quizId: current.quizId });
+    expect(await startAttempt(db, guest)).toEqual({ id, status: "in_progress" });
   });
 
   it("creates only one attempt when two requests arrive at once", async () => {
@@ -371,6 +385,14 @@ describe("submitAttempt", () => {
 
     await expect(submitAttempt(db, id, PASS)).rejects.toMatchObject({ kind: "unanswered" });
     expect(await getAttempt(db, id)).toMatchObject({ status: "in_progress", finalScore: null });
+  });
+
+  it("says how many answers are missing", async () => {
+    const id = await newAttempt();
+    for (const question of drawn.slice(2)) await saveAnswer(db, id, question.id, correctIds(question));
+    await expect(submitAttempt(db, id, PASS)).rejects.toThrow("2 questions have no answer yet");
+    await saveAnswer(db, id, at(1).id, correctIds(at(1)));
+    await expect(submitAttempt(db, id, PASS)).rejects.toThrow("1 question has no answer yet");
   });
 
   it("returns the same result when it is repeated, even with another threshold", async () => {

@@ -75,6 +75,19 @@ describe("POST /quizzes", () => {
   });
 });
 
+describe("LLM_TIMEOUT_MS", () => {
+  it("limits each LLM call of POST /quizzes", async () => {
+    const llm: LlmClient = { provider: "test", model: "hangs", reviewModel: "reviewer", complete: () => new Promise(() => {}) };
+    const slowDb = await openTestDb();
+    const slowApp = buildTestApp(slowDb, { llm, env: { LLM_TIMEOUT_MS: "20" } });
+    const created = await slowApp.inject({ method: "POST", url: "/quizzes", headers: OPS, body: { building: PINE } });
+
+    expect(created.json()).toMatchObject({ generatedBy: "deterministic" });
+    await slowApp.close();
+    await slowDb.close();
+  });
+});
+
 describe("simultaneous POST /quizzes", () => {
   it("generate once, so that a request that hits the rate limit does not replace the LLM quiz", async () => {
     let calls = 0;
@@ -96,6 +109,39 @@ describe("simultaneous POST /quizzes", () => {
     expect(calls).toBe(2);
     expect(first.json()).toMatchObject({ generatedBy: "llm", questionCount: 12 });
     expect(second.json().quizId).toBe(first.json().quizId);
+  });
+
+  it("make the last rules the current ones when they go back to a version that is still being generated", async () => {
+    let finishFirst = () => {};
+    const firstIsSlow = new Promise<void>((resolve) => (finishFirst = resolve));
+    const fake = createLlmClient(FAKE_LLM) as LlmClient;
+    const llm: LlmClient = {
+      ...fake,
+      complete: async (prompt, signal) => {
+        if (!prompt.user.includes("2:00 PM")) await firstIsSlow;
+        return fake.complete(prompt, signal);
+      },
+    };
+    const [first, second] = [pineCourt, pineCourt.replace("3:00 PM", "2:00 PM")];
+    const downloads = [first, second, first];
+    const versionsDb = await openTestDb();
+    const versionsApp = buildTestApp(versionsDb, { llm, fetchRules: async (url) => rulesFrom(downloads.shift() ?? "", "", url) });
+    const post = () => versionsApp.inject({ method: "POST", url: "/quizzes", headers: OPS, body: { building: PINE } });
+
+    const slow = post().then((response) => response.json());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const other = (await post()).json();
+    const last = post().then((response) => response.json());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    finishFirst();
+    const { quizId } = await last;
+
+    expect(quizId).toBe((await slow).quizId);
+    expect(quizId).not.toBe(other.quizId);
+    const report = await versionsApp.inject({ url: `/reports/most-missed?building=${PINE}`, headers: OPS });
+    expect(report.json().quizId).toBe(quizId);
+    await versionsApp.close();
+    await versionsDb.close();
   });
 
   it("give each building its own quiz when both read the same rules from the same link", async () => {
@@ -205,7 +251,10 @@ describe("the result", () => {
 
   it("has the score, the correct answers and the rule of each question", async () => {
     const result = await takeQuiz(app, "RES-1");
+    const stored = (await getQuiz(db, quizId))?.questions ?? [];
     for (const question of result.questions) {
+      const { section, quote } = stored.find(({ id }) => id === question.id) ?? {};
+      expect(question).toMatchObject({ section, quote });
       expect(Object.keys(question).sort()).toEqual(
         ["correctOptionIds", "id", "isCritical", "kind", "maxSelections", "options", "position", "quote", "score", "section",
           "selectedOptionIds", "text"],
@@ -266,6 +315,15 @@ describe("errors", () => {
     const headers = { "content-type": "application/json" };
     const response = await app.inject({ method: "POST", url: "/attempts", headers, body: "{oops" });
     expect([response.statusCode, response.json().error]).toEqual([400, "invalid_request"]);
+  });
+
+  it.each([
+    ["a malformed URL", "/attempts/%zz", 400],
+    ["an id that is too long", `/attempts/${"a".repeat(101)}`, 414],
+  ])("has the usual shape for %s", async (_case, url, status) => {
+    const response = await app.inject({ url });
+    expect(response.statusCode).toBe(status);
+    expect(response.json()).toEqual({ error: "invalid_request", message: expect.any(String) });
   });
 
   it("logs something unexpected without showing it to the client or logging personal data", async () => {
