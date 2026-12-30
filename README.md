@@ -10,13 +10,20 @@ but nobody approves the quiz, so a weak question can still pass. See [NOT BUILT]
 
 ## HOW TO RUN
 
-You need Node 22.12 or newer. The example calls of the API also use `curl` and `jq`; the web screen does not need them. No database account is needed.
+You need Node 22.12 or newer. No database account is needed.
+
+**1. Download and install**
 
 ```bash
+git clone https://github.com/felipe-mendoza-g/Pentice-Pre_arrival_quiz.git
+cd Pentice-Pre_arrival_quiz
 npm install
 ```
 
-Create the `.env` file. The names are the same as in `.env.example`, and the key stays empty:
+**2. Create the `.env` file**
+
+It goes in the main folder of the project, next to `package.json`. With bash or Git Bash, paste this block as it is. In any
+other terminal, create a file named `.env` and copy into it only the lines between the two `EOF`.
 
 ```bash
 cat > .env <<'EOF'
@@ -35,20 +42,40 @@ PORT=3000
 EOF
 ```
 
-- **LLM:** put a Groq key in `LLM_API_KEY`. Without a key, the app starts and builds the quiz without an LLM. `LLM_BASE_URL` and `LLM_MODEL` are needed only with a key. `LLM_REVIEW_MODEL` is the model that reviews the questions; if it is empty, the main one does it.
+The app already works with these values. The only one to fill is the LLM key:
+
+| Value | What to put |
+| --- | --- |
+| `LLM_API_KEY` | A free Groq key, from <https://console.groq.com/keys>. If it stays empty, the quiz is built without an LLM, and all its questions have one correct answer |
+| `OPS_TOKEN` | The password of the staff page. You can choose another one, with letters and numbers |
+| `HOUSE_RULES_URLS` | The buildings, as `id=link`, separated by commas and with no spaces. It has the two of the brief. To add one, add its id and the link to its raw Markdown file: the code does not change |
+| `DATABASE_URL` | Empty to use the local database, or the address of a Postgres |
+| `PASS_THRESHOLD_PCT` | The percentage to pass |
+| The others | They can stay as they are |
+
+`.env` is in `.gitignore`, so the key is not uploaded. After a change in `.env`, stop the server and start it again.
+
+<details>
+<summary>More about the LLM and the database</summary>
+
+- **Models:** `LLM_BASE_URL` and `LLM_MODEL` are needed only with a key. `LLM_REVIEW_MODEL` is the model that reviews the questions; if it is empty, the main one does it.
 - **OpenAI instead of Groq:** change `LLM_BASE_URL` (`https://api.openai.com/v1`), `LLM_API_KEY` and `LLM_MODEL`, and leave `LLM_REVIEW_MODEL` empty or use another OpenAI model. Leave `LLM_REASONING_EFFORT` empty if the model does not accept it. The model must accept JSON output and a temperature: if it refuses one of them, every call fails and the quiz is made without the LLM. This was not tested.
 - **Full quiz without a key:** `LLM_PROVIDER=fake` returns 12 saved questions for each building of the brief, with multiple and critical ones. No LLM is called, and nothing reviews them. The app stores that quiz as one written by an LLM, so before you change to a real key, stop the server and delete `.data/`. Without a key and without this value, the quiz has no multiple questions.
 - **Database:** with `DATABASE_URL` empty, the app uses PGlite, a Postgres that runs inside the process and saves to `.data/`. Run only one server on that folder: a second one can open it at the same time. With a `DATABASE_URL` it uses that Postgres. It was tested on a local Postgres 16.
 
-Start the server. It creates the tables that are missing.
+</details>
+
+**3. Start the server**
+
+It creates the tables that are missing.
 
 ```bash
 npm run dev
 ```
 
-If port 3000 is busy, change `PORT` in `.env` and `API` in the commands below.
+If port 3000 is busy, change `PORT` in `.env`.
 
-### In the browser
+**4. Open it in the browser**
 
 1. Open <http://localhost:3000/staff> and enter the operations key, `local-ops-key` with the `.env` above.
 2. Choose a building and get its quiz. The page shows every question with its answer and its rule, and a link for guests.
@@ -57,7 +84,12 @@ If port 3000 is busy, change `PORT` in `.env` and `API` in the commands below.
 
 ### The full flow with the API
 
-In another terminal, with bash. On macOS, run `bash` first. On Windows, use Git Bash for all the commands, and first run
+The web pages use this same API. To try it without them, open the block below.
+
+<details>
+<summary>Commands for the full flow</summary>
+
+You need `curl` and `jq`. If you changed `PORT`, change `API` too. Use another terminal, with bash. On macOS, run `bash` first. On Windows, use Git Bash for all the commands, and first run
 `jq() { command jq "$@" | tr -d '\r'; }`, because `jq` can add a character there that breaks the ids. The guest marks the first option of every question, so the result is probably a fail.
 
 ```bash
@@ -101,6 +133,8 @@ because a reservation that already submitted gets a 409, or its open retake if t
 `BUILDING=pine-court`. A stored quiz is reused. If it was built without the LLM, the next `POST /quizzes` with a key
 tries the LLM. To start from zero locally, stop the server and delete `.data/`, which also deletes the attempts.
 
+</details>
+
 [`requests.http`](requests.http) has the same calls for the VS Code extension REST Client.
 [`docs/EXAMPLE.md`](docs/EXAMPLE.md) is a real run with both buildings and Groq, with
 its weak questions listed at the end.
@@ -120,26 +154,68 @@ database:
 TEST_DATABASE_URL=postgres://user:password@localhost:5432/test_db npm test
 ```
 
-### Routes
+## HOW IT WAS PLANNED
 
-| Route | Who | What it does |
-| --- | --- | --- |
-| `GET /` and `GET /staff` | anyone | The web pages of the guest and of the staff. The staff page asks for the operations key and works through the routes below |
-| `GET /buildings` | operations | The id and name of each building |
-| `GET /health` | anyone | Says if the server and its database answer |
-| `POST /quizzes` | operations | Reads the rules of a building and returns the id of its quiz, new or stored |
-| `GET /quizzes/:id` | operations | Full quiz, with correct answers and quoted rules |
-| `POST /attempts` | guest | Starts the current quiz of the building, or returns the open attempt of the reservation |
-| `GET /attempts/:id` | guest | Questions and saved answers, without the correct ones |
-| `PUT /attempts/:id/answers/:questionId` | guest | Saves or replaces one answer |
-| `POST /attempts/:id/submit` | guest | Scores and closes the attempt |
-| `POST /attempts/:id/retake` | guest | Starts the only retake of a submitted attempt that did not pass |
-| `GET /reports/most-missed?building=&quizId=` | operations | Questions of one quiz, from most to least missed. Only first attempts count |
-| `GET /reports/guests?building=&reservationCode=` | operations | Latest result of one reservation and the rules it missed |
+I planned for about an hour and a half before writing code. The brief became three documents: what to build
+([`SPEC`](docs/SPEC.md)), what was decided and why ([`DECISIONS`](docs/DECISIONS.md)), and in which order
+([`PHASES`](docs/PHASES.md)). Then two AI agents reviewed the plan, one to support it and one to look for faults, and I
+chose what to change.
 
-Operations routes need the header `x-ops-token`. Errors are `{ "error": "code", "message": "..." }`.
+These are the conclusions that shaped the project:
+
+- **The LLM writes, and code decides.** An LLM can invent a rule. So each question must quote the rules, code checks it, and the LLM never scores a guest or decides which rules are critical.
+- **The quiz must not depend on the LLM being up.** If it fails, another generator builds questions from the same rules.
+- **Not all mistakes are equal.** Missing the closing time of the gym is not like missing a rule that ends the stay. Critical questions must all be right to pass.
+- **What a guest saw does not change.** The questions, their order and their weights are frozen when the attempt starts.
+- **Rules change.** Each version of the rules has its own quiz, so a new guest is not asked about old rules.
+
+It was built in this order: scoring, checks of the LLM output, LLM and generation, database and attempts, API and reports.
+Each phase ended with its tests passing, a review and my ok. The second LLM review, the retake and the web pages were
+extras, added when the main flow worked.
+
+## PROJECT STRUCTURE
+
+Each folder of `src/` has one job. These are the main files:
+
+```text
+src/
+  server.ts       starts everything
+  config.ts       reads and checks .env
+  sources/        downloads the rules and splits them into sections
+  llm/            talks to the LLM provider, and nothing else
+  quiz/           builds the quiz: prompt, checks, critical rules, second review, generator without LLM
+  attempts.ts     what a guest can do: start, answer, submit, retake
+  scoring.ts      the formulas of the brief
+  db/             tables, saved data and reports
+  api/            the routes, and what each person is allowed to see
+  web/            the guest page and the staff page
+test/             automated tests, almost all with the name of the file they test
+data/             copies of the two rules files of the brief
+docs/             spec, decisions, phases and a real example
+```
+
+Where to look first:
+
+| To see | Open |
+| --- | --- |
+| How the score is computed | `src/scoring.ts` |
+| What the LLM is asked | `src/quiz/prompt.ts` |
+| Why a question is rejected | `src/quiz/validate.ts` |
+| Timeouts, retries and what happens when the LLM fails | `src/quiz/generate.ts` |
+| Which rules are critical | `src/quiz/critical.ts` |
+| Reload, submit and retake | `src/attempts.ts` |
+| The data model | `src/db/migrations/001_init.sql` |
+| The routes and the operations key | `src/api/routes.ts` |
+| What a guest can see before and after submitting | `src/api/views.ts` |
+| The most missed questions | `src/db/reports.ts` |
 
 ## HOW IT WORKS
+
+Four parts take turns. The **staff** ask for the quiz of a building and send its link. The **LLM** writes the questions, and a
+second call reviews them. The **code** checks the questions, saves the answers and computes the score. The **guest**
+answers. Then the staff see who passed and which rules to explain.
+
+Step by step:
 
 1. Operations ask for the quiz of a building by its id. The server downloads the rules from the configured URL and computes a hash of the content.
 2. If the building already has a quiz for that content, it is returned. If only another building has one for that content, or has a better one, its questions are copied. The LLM is not called, unless the stored quiz was made without it (see Fallback).
@@ -203,6 +279,25 @@ Code decides this from a list in `src/quiz/critical.ts`, not the LLM. The guest 
 - **Limits:** 20 seconds per call and 45 seconds for all of them. A timeout, a connection problem or a 5xx error is retried once. A rate limit is not: the generator without LLM fills what is missing. Up to 3 rounds: the first asks for 12 questions, the others only for what is missing.
 - **Fallback:** if the LLM fails or falls short, a generator without LLM blanks out a bold value of a rule ("Check-in opens at ____.") and uses other bold values as wrong options. Its questions pass the same validation. `generatedBy` says how the quiz was made: `llm`, `llm_topped_up` or `deterministic`. If there are still too few questions, the answer is a 503 and there is no quiz. This can also happen after a review, in rules with few bold values: a missing quiz that operations can see is better than a wrong question that reaches guests. A quiz from older rules is not used in its place.
 - **Another try with the LLM:** if a stored quiz was made without the LLM, or was completed without it because a call failed, a later `POST /quizzes` tries the LLM again, at most once every 15 minutes for the same rules. The new quiz replaces it only if it is better. Attempts already started do not change.
+
+### Routes
+
+| Route | Who | What it does |
+| --- | --- | --- |
+| `GET /` and `GET /staff` | anyone | The web pages of the guest and of the staff. The staff page asks for the operations key and works through the routes below |
+| `GET /buildings` | operations | The id and name of each building |
+| `GET /health` | anyone | Says if the server and its database answer |
+| `POST /quizzes` | operations | Reads the rules of a building and returns the id of its quiz, new or stored |
+| `GET /quizzes/:id` | operations | Full quiz, with correct answers and quoted rules |
+| `POST /attempts` | guest | Starts the current quiz of the building, or returns the open attempt of the reservation |
+| `GET /attempts/:id` | guest | Questions and saved answers, without the correct ones |
+| `PUT /attempts/:id/answers/:questionId` | guest | Saves or replaces one answer |
+| `POST /attempts/:id/submit` | guest | Scores and closes the attempt |
+| `POST /attempts/:id/retake` | guest | Starts the only retake of a submitted attempt that did not pass |
+| `GET /reports/most-missed?building=&quizId=` | operations | Questions of one quiz, from most to least missed. Only first attempts count |
+| `GET /reports/guests?building=&reservationCode=` | operations | Latest result of one reservation and the rules it missed |
+
+Operations routes need the header `x-ops-token`. Errors are `{ "error": "code", "message": "..." }`.
 
 ## DECISIONS
 
@@ -321,9 +416,8 @@ The full log is in [`AI_LOG.md`](AI_LOG.md).
 | Old rules, retry of the LLM and the example | 14 |
 | Closing: next steps, times and checks | 5 |
 | Web screen | 9 |
+| Last review and README | 6 |
 
 - **Planning:** about 1 h 30 min.
 - **Build:** about 4 h.
 - **Total:** about 5 h 30 min.
-
-The build times do not count the waits for my ok between phases. [`TIME_LOG.md`](TIME_LOG.md) has the start and end times, which include them.

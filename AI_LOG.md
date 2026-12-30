@@ -64,3 +64,6 @@ Tool: Claude Code | Asked: a small web page, part of the delivery, because in a 
 
 ## 11:36 - Closing - last review before publishing
 Tool: Claude Code | Asked: a last check of the code, the gaps and the brief | Accepted: an agent with a clean context compared the repo with the brief and followed the README. Every requirement was met | Changed or rejected: it found that a quiz of the test provider (`fake`) stays when a real key is added later, and that a guest could use an invented code to see the answers first. Both are now explained in the README, and three old lines of the spec were corrected. No code changed
+
+## 15:09 - Closing - README order
+Tool: Claude Code | Asked: Pipe read the README and found it short on the base of the project: how it was planned, how the folders are divided and how to fill the `.env` | Accepted: two new sections, HOW IT WAS PLANNED and PROJECT STRUCTURE, before the details, and a table of the values of the `.env` | Changed or rejected: the setup did not say how to download the project or where the `.env` goes, and the AI had not noticed it in its reviews

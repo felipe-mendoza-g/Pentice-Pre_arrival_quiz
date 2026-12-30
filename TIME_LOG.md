@@ -22,3 +22,5 @@ include the waits for Pipe's ok. TIME SPENT in the README does not count those w
 | Old rules, retry of the LLM and the example | 2026-12-29 | 19:04 | 19:18 | Pipe's ok came the next morning, at 08:44, and that wait is not included |
 | Closing: next steps, times and checks | 2026-12-30 | 08:44 | 09:04 | Two turns, with a wait for Pipe's ok between them |
 | E4. Web screen | 2026-12-30 | 10:36 | 10:45 | Pipe's ok came at 11:21, and that wait is not included |
+| Last review | 2026-12-30 | 11:32 | 11:36 | |
+| README: plan, folders and setup | 2026-12-30 | 15:07 | 15:09 | |
