@@ -95,7 +95,6 @@ attempt on an old rules version) and detecting whether a change of the rules is 
 - [ ] Connect and test Supabase (run the migration against `DATABASE_URL`, about 15 min). Decided
   by Pipe on Dec 28: it stays as a pending item at the end, with no fixed time. If it is not done,
   the README says the app was verified on PGlite and that Supabase only needs `DATABASE_URL`.
-- [ ] Before making the repo public, remove `docs/LEARNINGS.md`, the brief PDF and `.claude/skills` from the repo and
-  the whole git history, and add `docs/LEARNINGS.md` to `.gitignore`. Also change Pipe's email in the commits to the
-  GitHub noreply address. Ask Pipe before running it. `CLAUDE.md` stays.
+- [x] What is not published: `docs/LEARNINGS.md`, the brief PDF and `.claude/skills` were removed from this repo and its
+  whole history, and Pipe's email in the commits is the GitHub noreply address (Dec 30). `CLAUDE.md` stays.
 
