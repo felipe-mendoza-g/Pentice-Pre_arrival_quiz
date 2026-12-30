@@ -38,7 +38,7 @@ EOF
 - **LLM:** put a Groq key in `LLM_API_KEY`. Without a key, the app starts and builds the quiz without an LLM. `LLM_BASE_URL` and `LLM_MODEL` are needed only with a key. `LLM_REVIEW_MODEL` is the model that reviews the questions; if it is empty, the main one does it.
 - **OpenAI instead of Groq:** change `LLM_BASE_URL` (`https://api.openai.com/v1`), `LLM_API_KEY` and `LLM_MODEL`, and leave `LLM_REVIEW_MODEL` empty or use another OpenAI model. Leave `LLM_REASONING_EFFORT` empty if the model does not accept it. The model must accept JSON output and a temperature: if it refuses one of them, every call fails and the quiz is made without the LLM. This was not tested.
 - **Full quiz without a key:** `LLM_PROVIDER=fake` returns 12 saved questions for each building of the brief, with multiple and critical ones. No LLM is called, and nothing reviews them. The app stores that quiz as one written by an LLM, so before you change to a real key, stop the server and delete `.data/`. Without a key and without this value, the quiz has no multiple questions.
-- **Database:** with `DATABASE_URL` empty, the app uses PGlite, a Postgres that runs inside the process and saves to `.data/`. Run only one server on that folder: a second one can open it at the same time. With a `DATABASE_URL` it uses that Postgres. It was tested on a local Postgres 16, not on Supabase.
+- **Database:** with `DATABASE_URL` empty, the app uses PGlite, a Postgres that runs inside the process and saves to `.data/`. Run only one server on that folder: a second one can open it at the same time. With a `DATABASE_URL` it uses that Postgres. It was tested on a local Postgres 16.
 
 Start the server. It creates the tables that are missing.
 
