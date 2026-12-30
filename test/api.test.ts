@@ -182,6 +182,83 @@ describe("POST /attempts", () => {
   });
 });
 
+describe("a guest with the link of a quiz of old rules", () => {
+  it("gets the current quiz with a notice, or a clear message when there is none", async () => {
+    let rules = pineCourt;
+    const versionsDb = await openTestDb();
+    const versionsApp = buildTestApp(versionsDb, { fetchRules: async (url) => rulesFrom(rules, "", url) });
+    const publish = (markdown: string) => {
+      rules = markdown;
+      return versionsApp.inject({ method: "POST", url: "/quizzes", headers: OPS, body: { building: PINE } });
+    };
+    const oldQuizId = (await publish(pineCourt)).json().quizId;
+    const start = async (reservationCode: string) => {
+      const body = { quizId: oldQuizId, reservationCode, lastName: "Lopez" };
+      const response = await versionsApp.inject({ method: "POST", url: "/attempts", body });
+      return { status: response.statusCode, body: response.json() };
+    };
+    const early = await start("EARLY");
+    expect(early.status).toBe(200);
+    expect(early.body).not.toHaveProperty("notice");
+
+    expect((await publish("## Noise\n\nBe quiet.")).statusCode).toBe(503);
+    expect(await start("LATE")).toEqual({
+      status: 503,
+      body: {
+        error: "quiz_unavailable",
+        message: "We could not load your quiz. Please try again later or contact the front desk.",
+      },
+    });
+    expect(await start("EARLY")).toEqual(early);
+
+    expect((await publish(pineCourt.replace("3:00 PM", "2:00 PM"))).statusCode).toBe(201);
+    const late = await start("LATE");
+    expect(late.status).toBe(200);
+    expect(late.body.notice).toBe("The building rules were updated; this is the current quiz.");
+    expect(await start("EARLY")).toEqual(early);
+    await versionsApp.close();
+    await versionsDb.close();
+  });
+});
+
+describe("rules that go back to a version that is still being generated and fails", () => {
+  it("do not leave a new guest with the quiz of the rules in between", async () => {
+    let finishFirst = () => {};
+    const firstIsSlow = new Promise<void>((resolve) => (finishFirst = resolve));
+    const short = "## Noise\n\nBe quiet.";
+    const fake = createLlmClient(FAKE_LLM) as LlmClient;
+    const llm: LlmClient = {
+      ...fake,
+      complete: async (prompt, signal) => {
+        if (prompt.user.includes("Be quiet.")) await firstIsSlow;
+        return fake.complete(prompt, signal);
+      },
+    };
+    const downloads = [short, pineCourt, short];
+    const versionsDb = await openTestDb();
+    const versionsApp = buildTestApp(versionsDb, { llm, fetchRules: async (url) => rulesFrom(downloads.shift() ?? "", "", url) });
+    const post = () => versionsApp.inject({ method: "POST", url: "/quizzes", headers: OPS, body: { building: PINE } });
+    const start = async (reservationCode: string) => {
+      const body = { quizId, reservationCode, lastName: "Lopez" };
+      return (await versionsApp.inject({ method: "POST", url: "/attempts", body })).statusCode;
+    };
+
+    const first = post().then((response) => response.statusCode);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const { quizId } = (await post()).json();
+    expect(await start("BETWEEN")).toBe(200);
+    const last = post().then((response) => response.statusCode);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    // Already while the quiz is being made, and also after it fails.
+    expect(await start("DURING")).toBe(503);
+    finishFirst();
+    expect([await first, await last]).toEqual([503, 503]);
+    expect(await start("AFTER")).toBe(503);
+    await versionsApp.close();
+    await versionsDb.close();
+  });
+});
+
 describe("names and codes from other languages and devices", () => {
   it("accepts a last name with an invisible joiner", async () => {
     const body = { quizId, reservationCode: "FA-1", lastName: "\u0639\u0644\u06cc\u200c\u067e\u0648\u0631" };

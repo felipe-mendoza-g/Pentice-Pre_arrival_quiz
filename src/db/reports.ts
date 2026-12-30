@@ -1,7 +1,6 @@
 import { reservationKey } from "../reservation.ts";
 import { MAX_SCORE } from "../scoring.ts";
 import type { Queryable } from "./client.ts";
-import { findCurrentQuizId } from "./repo.ts";
 
 export interface MissedQuestion {
   id: string;
@@ -24,7 +23,8 @@ export interface MostMissedReport {
 }
 
 /**
- * The report of one quiz of a building: the given one, or the current one.
+ * The report of one quiz of a building: the given one, or the newest one for the rules read last. If
+ * those rules have no quiz, the one before.
  * Only submitted first attempts count, so that a guest with a retake counts once. Only questions that some guest
  * saw are listed.
  */
@@ -33,15 +33,14 @@ export async function getMostMissed(
   building: string,
   quizId?: string,
 ): Promise<MostMissedReport | undefined> {
-  const shownId = quizId ?? (await findCurrentQuizId(db, building));
-  if (!shownId) return undefined;
   const [quiz] = await db.query<Omit<MostMissedReport, "questions">>(
     `select q.id as "quizId",
        (select count(*)::int from attempts
         where quiz_id = q.id and status = 'submitted' and attempt_no = 1) as "submittedAttempts"
      from quizzes q join sources s on s.id = q.source_id
-     where s.building = $1 and q.id = $2`,
-    [building, shownId],
+     where s.building = $1 and ($2::uuid is null or q.id = $2)
+     order by s.fetched_at desc, q.created_at desc limit 1`,
+    [building, quizId ?? null],
   );
   if (!quiz) return undefined;
   const questions = await db.query<MissedQuestion>(

@@ -5,7 +5,7 @@ import { saveAnswer, startAttempt, startRetake, submitAttempt } from "../attempt
 import type { Building } from "../building.ts";
 import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
-import { type Attempt, type BuildingRules, getAttempt, getQuiz } from "../db/repo.ts";
+import { type Attempt, type BuildingRules, getAttempt, getQuiz, saveSource } from "../db/repo.ts";
 import { getGuestReport, getMostMissed } from "../db/reports.ts";
 import type { LlmClient } from "../llm/client.ts";
 import { getQuizForRules, type PublishedQuiz } from "../quiz/publish.ts";
@@ -35,6 +35,8 @@ const shortText = z
 const reservationCode = shortText.refine((code) => reservationKey(code) !== "", "must have letters or digits");
 const guestBody = z.strictObject({ quizId: uuid, reservationCode, lastName: shortText });
 
+const RULES_UPDATED = "The building rules were updated; this is the current quiz.";
+
 export function registerRoutes(app: FastifyInstance, services: Services): void {
   const { db, config } = services;
 
@@ -58,7 +60,8 @@ function registerGuestRoutes(app: FastifyInstance, db: Db, passThresholdPct: num
       const message = "This reservation already submitted the quiz";
       throw new ApiError(409, "already_submitted", message, { attemptId: attempt.id });
     }
-    return toGuestView(await findAttempt(db, attempt.id), passThresholdPct);
+    const view = toGuestView(await findAttempt(db, attempt.id), passThresholdPct);
+    return attempt.rulesUpdated ? { notice: RULES_UPDATED, ...view } : view;
   });
 
   app.get("/attempts/:id", async (request) => {
@@ -98,14 +101,13 @@ function registerOperationsRoutes(app: FastifyInstance, { config, db, llm, fetch
   const inProgress = new Map<string, Promise<PublishedQuiz>>();
   async function publishOnce(rules: BuildingRules): Promise<PublishedQuiz> {
     const key = `${rules.building} ${rules.contentHash}`;
-    const publish = () => getQuizForRules(db, rules, llm, { timeoutMs: config.llm.timeoutMs });
+    // From here on these are the current rules, also if this request only waits for the one that is running.
+    await saveSource(db, rules);
     const running = inProgress.get(key);
-    if (running) {
-      const result = await running;
-      // The quiz is stored by now. Asking for it saves the time of this download, which can be the latest one.
-      return result.quizId ? publish() : result;
-    }
-    const started = publish().finally(() => inProgress.delete(key));
+    if (running) return running;
+    const started = getQuizForRules(db, rules, llm, { timeoutMs: config.llm.timeoutMs }).finally(() =>
+      inProgress.delete(key),
+    );
     inProgress.set(key, started);
     return started;
   }

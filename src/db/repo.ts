@@ -72,29 +72,51 @@ export interface Attempt {
 
 // Quizzes
 
-export async function findQuizBySource(db: Queryable, sourceId: string): Promise<string | undefined> {
-  const rows = await db.query<{ id: string }>("select id from quizzes where source_id = $1", [sourceId]);
-  return rows[0]?.id;
-}
-
-/** The quiz of the rules that were read last, among the ones that gave a quiz. */
-export async function findCurrentQuizId(db: Queryable, building: string): Promise<string | undefined> {
-  const rows = await db.query<{ id: string }>(
-    `select q.id from quizzes q join sources s on s.id = q.source_id
-     where s.building = $1 order by s.fetched_at desc limit 1`,
-    [building],
+/** The newest quiz for these rules. */
+export async function findQuizBySource(
+  db: Queryable,
+  sourceId: string,
+): Promise<Pick<StoredQuiz, "id" | "generatedBy"> | undefined> {
+  const rows = await db.query<Pick<StoredQuiz, "id" | "generatedBy">>(
+    `select id, generated_by as "generatedBy" from quizzes where source_id = $1 order by created_at desc limit 1`,
+    [sourceId],
   );
-  return rows[0]?.id;
+  return rows[0];
 }
 
-/** From any building. */
-export async function findQuizByContent(db: Queryable, contentHash: string): Promise<string | undefined> {
-  const rows = await db.query<{ id: string }>(
-    `select q.id from quizzes q join sources s on s.id = q.source_id
-     where s.content_hash = $1 order by q.created_at desc limit 1`,
+/**
+ * The quiz that a new guest with a link to this one must get: the newest one for the rules that the building has
+ * now. Undefined when those rules have no quiz, because a quiz of older rules must not be used.
+ */
+export async function findCurrentQuiz(
+  db: Queryable,
+  linkedQuizId: string,
+): Promise<{ id: string; hasSameRules: boolean } | undefined> {
+  const rows = await db.query<{ id: string; hasSameRules: boolean }>(
+    `select q.id, q.source_id = linked.source_id as "hasSameRules"
+     from quizzes linked
+     join sources old on old.id = linked.source_id
+     join quizzes q on q.source_id = (
+       select id from sources where building = old.building order by fetched_at desc limit 1)
+     where linked.id = $1 order by q.created_at desc limit 1`,
+    [linkedQuizId],
+  );
+  return rows[0];
+}
+
+/** The best quiz of any building for the same rules: the more it comes from the LLM, the better. */
+export async function findBestQuizByContent(
+  db: Queryable,
+  contentHash: string,
+): Promise<Pick<StoredQuiz, "id" | "generatedBy"> | undefined> {
+  const rows = await db.query<Pick<StoredQuiz, "id" | "generatedBy">>(
+    `select q.id, q.generated_by as "generatedBy" from quizzes q join sources s on s.id = q.source_id
+     where s.content_hash = $1
+     order by array_position(array['llm', 'llm_topped_up', 'deterministic'], q.generated_by), q.created_at desc
+     limit 1`,
     [contentHash],
   );
-  return rows[0]?.id;
+  return rows[0];
 }
 
 /**
@@ -120,7 +142,9 @@ export async function saveQuiz(
   run: Pick<GenerationRun, "model" | "promptVersion" | "outcome">,
 ): Promise<string> {
   const rows = await tx.query<{ id: string }>(
-    `insert into quizzes (source_id, model, prompt_version, generated_by) values ($1, $2, $3, $4) returning id`,
+    // now() is when the transaction started, and it can have waited for another one that saved its own quiz.
+    `insert into quizzes (source_id, model, prompt_version, generated_by, created_at)
+     values ($1, $2, $3, $4, clock_timestamp()) returning id`,
     [sourceId, run.model, run.promptVersion, run.outcome],
   );
   const quizId = firstId(rows);
@@ -177,6 +201,21 @@ export async function saveGenerationRun(
       run.tokensOut,
     ],
   );
+}
+
+/** The last time that the LLM was asked for a quiz for these rules, by any building. */
+export async function findLastLlmRun(
+  db: Queryable,
+  contentHash: string,
+): Promise<{ hadError: boolean; minutesAgo: number } | undefined> {
+  const rows = await db.query<{ hadError: boolean; minutesAgo: number }>(
+    `select r.error is not null as "hadError",
+       (extract(epoch from now() - r.created_at) / 60)::double precision as "minutesAgo"
+     from generation_runs r join sources s on s.id = r.source_id
+     where s.content_hash = $1 and r.provider is not null order by r.created_at desc limit 1`,
+    [contentHash],
+  );
+  return rows[0];
 }
 
 const QUESTION_COLUMNS = `

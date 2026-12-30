@@ -113,11 +113,37 @@ describe("startAttempt", () => {
     const old = await getQuizForRules(db, rulesFrom(harborLofts, "changing"), undefined);
     const current = await getQuizForRules(db, rulesFrom(changed, "changing"), undefined);
     const guest = { quizId: old.quizId ?? "", reservationCode: "NEW-1", lastName: "Lopez" };
-    const { id } = await startAttempt(db, guest);
+    const { id, rulesUpdated } = await startAttempt(db, guest);
 
     expect(current.quizId).not.toBe(old.quizId);
     expect(await getAttempt(db, id)).toMatchObject({ quizId: current.quizId });
+    expect(rulesUpdated).toBe(true);
     expect(await startAttempt(db, guest)).toEqual({ id, status: "in_progress" });
+    const withNewLink = { ...guest, quizId: current.quizId ?? "", reservationCode: "NEW-2" };
+    expect((await startAttempt(db, withNewLink)).rulesUpdated).toBe(false);
+  });
+
+  it("does not start a new guest when the current rules have no quiz, and keeps the attempts already started", async () => {
+    const old = await getQuizForRules(db, rulesFrom(harborLofts, "failing"), undefined);
+    const early = { quizId: old.quizId ?? "", reservationCode: "EARLY-1", lastName: "Lopez" };
+    const started = await startAttempt(db, early);
+    const failed = await getQuizForRules(db, rulesFrom("## Noise\n\nBe quiet.", "failing"), undefined);
+
+    expect(failed.quizId).toBeUndefined();
+    await expect(startAttempt(db, { ...early, reservationCode: "LATE-1" })).rejects.toMatchObject({ kind: "quiz_unavailable" });
+    expect(await startAttempt(db, early)).toEqual({ id: started.id, status: "in_progress" });
+    expect(await getAttempt(db, started.id)).toMatchObject({ quizId: old.quizId });
+  });
+
+  it("starts with the newest quiz of the same rules, without saying that the rules changed", async () => {
+    const without = await getQuizForRules(db, rulesFrom(`${harborLofts}\nOne more line.`, "retried"), undefined);
+    const withLlm = await getQuizForRules(db, rulesFrom(`${harborLofts}\nOne more line.`, "retried"), countingLlm(harborAnswer).llm);
+    const guest = { quizId: without.quizId ?? "", reservationCode: "SAME-1", lastName: "Lopez" };
+    const { id, rulesUpdated } = await startAttempt(db, guest);
+
+    expect(withLlm.quizId).not.toBe(without.quizId);
+    expect(await getAttempt(db, id)).toMatchObject({ quizId: withLlm.quizId });
+    expect(rulesUpdated).toBe(false);
   });
 
   it("creates only one attempt when two requests arrive at once", async () => {

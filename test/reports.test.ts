@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Db } from "../src/db/client.ts";
 import { saveAnswer, startRetake, submitAttempt } from "../src/attempts.ts";
@@ -5,7 +6,7 @@ import { getMostMissed } from "../src/db/reports.ts";
 import { getAttempt, getQuiz, type StoredQuestion } from "../src/db/repo.ts";
 import { getQuizForRules } from "../src/quiz/publish.ts";
 import { BROKEN, buildTestApp, HARBOR, OPS, PINE } from "./helpers/app.ts";
-import { openTestDb, rulesFrom } from "./helpers/db.ts";
+import { countingLlm, openTestDb, rulesFrom } from "./helpers/db.ts";
 import { pineCourt } from "./helpers/house-rules.ts";
 
 const UNKNOWN_ID = "00000000-0000-4000-8000-000000000000";
@@ -137,6 +138,20 @@ describe("GET /reports/most-missed", () => {
     // An old download of the current rules does not make them older either.
     await getQuizForRules(versionsDb, { ...readLater, fetchedAt: new Date(0) }, undefined);
     expect((await getMostMissed(versionsDb, PINE))?.quizId).toBe(current.quizId);
+    await versionsDb.close();
+  });
+
+  it("shows the newest quiz of the same rules, and the one before when new rules have no quiz", async () => {
+    const versionsDb = await openTestDb();
+    await getQuizForRules(versionsDb, rulesFrom(pineCourt, PINE), undefined);
+    const answer = readFileSync(new URL("./fixtures/llm-pine-court.json", import.meta.url), "utf8");
+    const newest = await getQuizForRules(versionsDb, rulesFrom(pineCourt, PINE), countingLlm(answer).llm);
+    expect(newest.reused).toBe(false);
+    expect((await getMostMissed(versionsDb, PINE))?.quizId).toBe(newest.quizId);
+
+    const failed = await getQuizForRules(versionsDb, rulesFrom("## Noise\n\nBe quiet.", PINE), undefined);
+    expect(failed.quizId).toBeUndefined();
+    expect((await getMostMissed(versionsDb, PINE))?.quizId).toBe(newest.quizId);
     await versionsDb.close();
   });
 

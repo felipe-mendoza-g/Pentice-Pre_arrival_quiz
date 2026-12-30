@@ -96,6 +96,7 @@ sources(id uuid pk, building text, url text, content_hash text, raw_markdown tex
 quizzes(id uuid pk, source_id uuid fk, strategy text, model text, prompt_version text,
         generated_by text check in ('llm','llm_topped_up','deterministic'), status text check in ('published'),
         created_at timestamptz)
+-- a source can have a newer quiz when the LLM works again after a quiz made without it (7.4)
 
 questions(id uuid pk, quiz_id uuid fk, position int, text text, kind text check in ('single','multi'),
           max_selections int check in (1,2), is_critical boolean, rule_section text, rule_quote text,
@@ -190,8 +191,9 @@ Required test vectors (`test/scoring.test.ts`):
 
 1. `fetchRules(url)`: https only, 10 s timeout, 200 KB maximum, text. Redirects are not
    followed. Compute the `sha256` of the content, ignoring blank space at the end. If a published quiz already
-   exists for that building and hash, return it. If another building has a quiz with the same hash, its questions are
-   copied to a new quiz for this building. The LLM is not called in either case (decided by Pipe, Dec 29).
+   exists for that building and hash, return it. If another building has the only quiz with the same hash, or a better one, its questions are
+   copied to a new quiz for this building. The LLM is not called in either case (decided by Pipe, Dec 29), except
+   for the retry of 7.4.
 2. Split the Markdown by `##` headings: a list of `{section, text}`.
 3. Call the LLM (7.2) with a 20 s timeout (`AbortSignal.timeout`). One retry on timeout or 5xx.
 4. Parse the JSON and validate with Zod (shape) and with `validateQuestion` (content, 7.3).
@@ -281,7 +283,15 @@ the 7 drawn questions; the bank is only where they are drawn from (written in AS
 
 ### 7.4 Fallback, in this order
 
-A quiz built from old rules is never used, even if generation for the new rules fails (decided by Pipe, Dec 29).
+We never send a new guest a quiz built from outdated rules; a guest who already started keeps their attempt's quiz, including the retake.
+Decided by Pipe, Dec 29 and 30. The rules count as updated once `POST /quizzes` reads them. From then on:
+
+- A new guest with the link of an old quiz gets the current quiz, with the notice "The building rules were updated;
+  this is the current quiz."
+- If the current rules have no quiz, because the generation failed or has not ended, a new guest gets a 503 with "We
+  could not load your quiz. Please try again later or contact the front desk."
+
+Order of the fallback:
 
 1. Last published quiz for the same `content_hash` (copied when it is from another building).
 2. Deterministic generator `deterministicQuestions(markdown)`: for each sentence with a bold value (`**...**`)
@@ -295,6 +305,13 @@ A quiz built from old rules is never used, even if generation for the new rules 
 The deterministic generator is part of the core (decided by Pipe, Dec 28): without it, new rules with the LLM down would produce an error.
 
 `quizzes.generated_by` says which path was used, and the API returns it.
+
+**Retry (decided by Pipe, Dec 29).** The next `POST /quizzes` tries the LLM again when the stored quiz is
+`deterministic`, or `llm_topped_up` and the last generation with the LLM ended in an error. It waits 15 minutes after the last
+generation with the LLM for the same rules, by any building, to save its daily limit. If another building
+already has a better quiz for the same rules, it is copied and the LLM is not called. The result is stored as a new quiz only if it is better
+(`llm`, then `llm_topped_up`, then `deterministic`), and new guests get the newest quiz. The old one and its attempts do not
+change. A quiz whose review failed is not tried again.
 
 ### 7.5 Review by a second LLM call (extra E3)
 
@@ -328,13 +345,13 @@ are correct:
 | `GET /health` | Status and DB mode (postgres or pglite) | |
 | `POST /quizzes` `{building?}` (operations key) | Fetches the rules of a building (an id from `HOUSE_RULES_URLS`; the first one by default), returns the existing quiz for the hash or generates one | 400 unknown building, 502 could not fetch, 503 no valid quiz |
 | `GET /quizzes/:id` (operations key) | Operations view: questions, options, correct answers, quotes, `generated_by` | 404 |
-| `POST /attempts` `{quizId, reservationCode, lastName}` | Creates an attempt or returns the open one of this reservation in the building (reload), also if the rules changed after it started. A new attempt uses the current quiz of the building, also when `quizId` is an older one (decided by Pipe, Dec 29) | 404 quiz |
+| `POST /attempts` `{quizId, reservationCode, lastName}` | Creates an attempt or returns the open one of this reservation in the building (reload), also if the rules changed after it started. A new attempt uses the current quiz of the building, also when `quizId` is an older one; if the rules changed, the response that starts the attempt has a `notice` (decided by Pipe, Dec 29) | 404 quiz; 503 `quiz_unavailable` if the current rules have no quiz |
 |  | If that reservation already submitted an attempt in that building, responds 409 with the id of the submitted attempt (does not create another first attempt) | |
 | `GET /attempts/:id` | The rule to pass (`passRule`), the attempt questions with their critical mark and without correct answers or quotes, saved answers, status (decided by Pipe, Dec 29) | 404 |
 | `PUT /attempts/:id/answers/:questionId` `{optionIds}` | Saves or replaces the answer | 409 submitted, 422 option from another question or more marks than `max_selections` |
 | `POST /attempts/:id/submit` | Requires all questions answered (otherwise 422). Grades, freezes and returns score, passed and per-question detail with the correct quote (only here, never before submitting). Repeating returns the same | 404, 422 |
 | `POST /attempts/:id/retake` | New attempt: repeats the missed questions and fills up to 7 from the reserve, non-critical first (section 6); weights by position | 404; 409 `not_submitted`, `already_passed` or `already_retaken` (with the `attemptId` of the retake) |
-| `GET /reports/most-missed?building=&quizId=` | For one building (its id, required; the response has its id and name): questions sorted by miss rate, with times shown, misses, fully right, rate and quoted rule. Only submitted first attempts count. It shows the current quiz: the one for the rules read last, among those that gave a quiz; an older one with its `quizId` | 400 no building, or not in `HOUSE_RULES_URLS`; 404 the building does not have that quiz |
+| `GET /reports/most-missed?building=&quizId=` | For one building (its id, required; the response has its id and name): questions sorted by miss rate, with times shown, misses, fully right, rate and quoted rule. Only submitted first attempts count. It shows the newest quiz for the rules read last or, if they have none, for the ones before; an older one with its `quizId` | 400 no building, or not in `HOUSE_RULES_URLS`; 404 the building does not have that quiz |
 | `GET /reports/guests?building=&reservationCode=` | For the front desk of one building (required; the response has its id and name): last submitted attempt, last name, passed or not, missed rules | 400 no building or code; 404 nothing submitted |
 
 An id that is not a UUID gets a 400 on every route, and 404 means that the id is valid but nothing has it (decided by
@@ -543,7 +560,7 @@ was left out because of time.
 | Correct options in multi | Decided by Pipe (Dec 28) | Exactly 2 |
 | Scale | Decided by Pipe (Dec 28) | 0 to 4 as in the brief, also as a percentage |
 | Guest | Decided by Pipe (Dec 28) | One quiz per reservation, identified by its code; the last name is stored for the front desk (Dec 29); no identity document; internal ID per attempt |
-| Reuse quiz by hash and generation log | Decided by Pipe (Dec 28) | Same content reuses the stored quiz; if it changes, it is generated and validated again; if that fails, the deterministic generator builds it from the new rules and a quiz from old rules is never used (Dec 29); each attempt is recorded in `generation_runs` with the path used and the errors |
+| Reuse quiz by hash and generation log | Decided by Pipe (Dec 28) | Same content reuses the stored quiz; if it changes, it is generated and validated again; if that fails, the deterministic generator builds it from the new rules and a quiz from old rules is never sent to a new guest (Dec 29); a quiz made without the LLM is tried again (7.4); each attempt is recorded in `generation_runs` with the path used and the errors |
 
 ## 15. Plan review before building (last planning step)
 

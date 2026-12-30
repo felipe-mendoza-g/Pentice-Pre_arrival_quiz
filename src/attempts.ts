@@ -4,7 +4,7 @@ import {
   type AttemptQuestion,
   type AttemptStatus,
   closeAttempt,
-  findCurrentQuizId,
+  findCurrentQuiz,
   findLatestAttempt,
   getAttempt,
   getQuiz,
@@ -23,6 +23,7 @@ import { countMarks, MAX_SCORE, questionWeight, scoreAttempt, scoreQuestion } fr
 
 export type AttemptErrorKind =
   | "not_found"
+  | "quiz_unavailable"
   | "already_submitted"
   | "invalid_answer"
   | "unanswered"
@@ -44,23 +45,31 @@ export class AttemptError extends Error {
   }
 }
 
+export interface StartedAttempt {
+  id: string;
+  status: AttemptStatus;
+  /** Only in a new attempt: true when the link of the guest was for older rules. */
+  rulesUpdated?: boolean;
+}
+
 /**
  * Starts the first attempt and freezes its questions, or returns the attempt that this reservation already has
- * in the building, also when the rules changed after it started. A new attempt uses the current quiz of the
- * building, because the guest can have the link of an older one.
+ * in the building, also when the rules changed after it started. A new attempt always uses the current quiz of the
+ * building. We never send a new guest a quiz built from outdated rules; a guest who already started keeps their
+ * attempt's quiz, including the retake.
  */
-export async function startAttempt(db: Db, guest: Guest): Promise<{ id: string; status: AttemptStatus }> {
+export async function startAttempt(db: Db, guest: Guest): Promise<StartedAttempt> {
   return db.tx(async (tx) => {
     const { building } = (await getQuiz(tx, guest.quizId)) ?? notFound();
     const existing = await findLatestAttempt(tx, building, guest.reservationCode);
     if (existing) return existing;
 
-    const quizId = (await findCurrentQuizId(tx, building)) ?? notFound();
-    const questions = drawFirstAttempt((await getQuiz(tx, quizId))?.questions ?? notFound());
-    const id = await insertAttempt(tx, building, { ...guest, quizId }, countCritical(questions));
+    const current = (await findCurrentQuiz(tx, guest.quizId)) ?? quizUnavailable();
+    const questions = drawFirstAttempt((await getQuiz(tx, current.id))?.questions ?? notFound());
+    const id = await insertAttempt(tx, building, { ...guest, quizId: current.id }, countCritical(questions));
     if (!id) return (await findLatestAttempt(tx, building, guest.reservationCode)) ?? notFound();
     await freezeQuestions(tx, id, questions);
-    return { id, status: "in_progress" };
+    return { id, status: "in_progress", rulesUpdated: !current.hasSameRules };
   });
 }
 
@@ -150,6 +159,12 @@ function checkMarks({ options, maxSelections }: StoredQuestion, optionIds: reado
 function scoreAnswer({ kind, options, selectedOptionIds }: AttemptQuestion): number {
   const correctIds = options.filter((option) => option.isCorrect).map((option) => option.id);
   return scoreQuestion({ kind, ...countMarks(selectedOptionIds ?? [], correctIds), totalCorrect: correctIds.length });
+}
+
+/** The current rules have no quiz, or it is still being made. */
+function quizUnavailable(): never {
+  const message = "We could not load your quiz. Please try again later or contact the front desk.";
+  throw new AttemptError("quiz_unavailable", message);
 }
 
 function notFound(): never {

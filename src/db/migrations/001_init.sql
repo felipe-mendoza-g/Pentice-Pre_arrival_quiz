@@ -14,10 +14,11 @@ create table if not exists sources (
 );
 create index if not exists sources_by_hash on sources (content_hash);
 
--- A frozen bank of questions for one building and one content of its rules.
+-- A frozen bank of questions for one building and one content of its rules. There can be a newer one for the same
+-- rules, when the LLM works again after a quiz that was made without it.
 create table if not exists quizzes (
   id uuid primary key default gen_random_uuid(),
-  source_id uuid not null unique references sources (id),
+  source_id uuid not null references sources (id),
   strategy text not null default 'mixed_sections',
   model text,
   prompt_version text not null,
@@ -25,6 +26,10 @@ create table if not exists quizzes (
   status text not null default 'published' check (status in ('published')),
   created_at timestamptz not null default now()
 );
+
+-- Databases created before there could be two quizzes for the same rules.
+alter table quizzes drop constraint if exists quizzes_source_id_key;
+create index if not exists quizzes_by_source on quizzes (source_id, created_at);
 
 create table if not exists questions (
   id uuid primary key default gen_random_uuid(),

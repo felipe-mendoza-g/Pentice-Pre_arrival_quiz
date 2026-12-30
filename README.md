@@ -90,12 +90,12 @@ curl -s -G "$API/reports/guests" --data-urlencode "building=$BUILDING" \
 The only retake of this reservation is `curl -s -X POST "$API/attempts/$ATTEMPT_ID/retake"`, if it did not pass. It
 is a new attempt with its own id. Paste everything again to try another guest: each time `RESERVATION` gets a new code,
 because a reservation that already submitted gets a 409, or its open retake if there is one. For the other building, use
-`BUILDING=pine-court`. A stored quiz is reused, so a quiz built without a key stays after you add one. To build it again
-locally, stop the server and delete `.data/`, which also deletes the attempts.
+`BUILDING=pine-court`. A stored quiz is reused. If it was built without the LLM, the next `POST /quizzes` with a key
+tries the LLM. To start from zero locally, stop the server and delete `.data/`, which also deletes the attempts.
 
 [`requests.http`](requests.http) has the same calls for the VS Code extension REST Client.
-[`docs/EXAMPLE.md`](docs/EXAMPLE.md) is a real run with both buildings and Groq. It is from before the building ids, so
-its calls use `sourceUrl` where the API now uses `building`.
+[`docs/EXAMPLE.md`](docs/EXAMPLE.md) is a real run with both buildings and Groq, with
+its weak questions listed at the end.
 
 ### Tests
 
@@ -132,11 +132,20 @@ Operations routes need the header `x-ops-token`. Errors are `{ "error": "code", 
 ## HOW IT WORKS
 
 1. Operations ask for the quiz of a building by its id. The server downloads the rules from the configured URL and computes a hash of the content.
-2. If the building already has a quiz for that content, it is returned. If another building has the same content, its questions are copied. In both cases the LLM is not called.
+2. If the building already has a quiz for that content, it is returned. If only another building has one for that content, or has a better one, its questions are copied. The LLM is not called, unless the stored quiz was made without it (see Fallback).
 3. If not, the LLM writes a bank of questions. Code validates each one, and a generator without LLM fills what is missing.
-4. A guest starts an attempt: 7 questions from the bank, the same 7 for everyone, with up to 2 critical ones at the end. A guest with the link of an older quiz gets the current one of the building.
+4. A guest starts an attempt: 7 questions from the bank, the same 7 for everyone, with up to 2 critical ones at the end. A guest with the link of an older quiz gets the current one.
 5. Answers are saved one by one. On submit, the code scores them and the two reports can read the result.
 6. A guest who did not pass can take one retake: the missed questions, and unseen ones drawn at random from the bank, 5 to 7 in total. They are frozen too.
+
+### When the rules change
+
+**We never send a new guest a quiz built from outdated rules; a guest who already started keeps their attempt's quiz, including the retake.**
+The rules count as updated once operations load them with `POST /quizzes`.
+
+- A new guest with the link of an old quiz gets the current one, with a `notice`: "The building rules were updated; this is the current quiz."
+- If the current rules have no quiz, because it could not be built or is still being built, a new guest gets a 503: "We could not load your quiz. Please try again later or contact the front desk."
+- The notice is only in the answer that starts the attempt, not after a reload.
 
 ### Data model
 
@@ -182,7 +191,8 @@ Code decides this from a list in `src/quiz/critical.ts`, not the LLM. The guest 
 - **Bank rules:** 11 or 12 questions, at least 8 non-critical and at most 4 critical.
 - **Review, all the questions of the LLM in one call:** a second call, with its own model, gets the full rules and the questions, but not the correct options or how many there are. It lists every option that it finds right. The options are mixed first, because the LLM often writes the correct one in the same place. Code compares. A question where it chooses other options is dropped, and the generator without LLM fills the gap. `generation_runs` stores the marked options and the ones it chose, for a person to check. If the review fails, the questions stay.
 - **Limits:** 20 seconds per call and 45 seconds for all of them. A timeout, a connection problem or a 5xx error is retried once. A rate limit is not: the generator without LLM fills what is missing. Up to 3 rounds: the first asks for 12 questions, the others only for what is missing.
-- **Fallback:** if the LLM fails or falls short, a generator without LLM blanks out a bold value of a rule ("Check-in opens at ____.") and uses other bold values as wrong options. Its questions pass the same validation. `generatedBy` says how the quiz was made: `llm`, `llm_topped_up` or `deterministic`. If there are still too few questions, the answer is a 503 and there is no quiz. This can also happen after a review, in rules with few bold values: a missing quiz that operations can see is better than a wrong question that reaches guests. `POST /quizzes` does not return a quiz from older rules in its place.
+- **Fallback:** if the LLM fails or falls short, a generator without LLM blanks out a bold value of a rule ("Check-in opens at ____.") and uses other bold values as wrong options. Its questions pass the same validation. `generatedBy` says how the quiz was made: `llm`, `llm_topped_up` or `deterministic`. If there are still too few questions, the answer is a 503 and there is no quiz. This can also happen after a review, in rules with few bold values: a missing quiz that operations can see is better than a wrong question that reaches guests. A quiz from older rules is not used in its place.
+- **Another try with the LLM:** if a stored quiz was made without the LLM, or was completed without it because a call failed, a later `POST /quizzes` tries the LLM again, at most once every 15 minutes for the same rules. The new quiz replaces it only if it is better. Attempts already started do not change.
 
 ## DECISIONS
 
@@ -201,7 +211,7 @@ How each one works is explained above. The full list, with who decided each one 
 - The code identifies the guest inside one building. The last name is stored for the front desk and is not checked.
 - A building is its id in `HOUSE_RULES_URLS`. Its rules and its link can change, but changing the id makes a new building.
 - New rules are read when operations call `POST /quizzes`. There is no automatic check. The links in the example `.env` point to a fixed version of each file, so to try new rules, change the link and restart the server.
-- The current quiz of a building is the one for the rules that were read last. New guests and the most-missed report use it. If those rules end in a 503, the earlier quiz stays as the current one, also for new guests, and the report does not say so. Quizzes of earlier rules are available by `quizId`.
+- The current quiz of a building is the newest one for the rules that were read last. The most-missed report shows it by default. If those rules have no quiz, the report shows the one before and does not say so. After a new quiz, the report starts from zero. Other quizzes, of earlier rules or replaced by a better one, are available by `quizId`.
 - "5 to 8 questions" is the 7 of an attempt. The bank of 11 or 12 is only where they come from.
 - A wrong mark in a multiple question does not subtract points. Marking everything is not possible, because only 2 marks are accepted. A penalty (`C/T - W/T`, with a floor of 0) was considered and left out.
 - All questions must be answered before submitting. A multiple question with half of the points counts as half a miss.
@@ -216,14 +226,15 @@ How each one works is explained above. The full list, with who decided each one 
 
 | What | Why it was left out | How it would be done |
 | --- | --- | --- |
-| Notice for guests with old rules | A change of rules during a stay should be rare, and the attempt keeps working | Compare the quiz of the attempt with the current one of the building, and add a notice to the guest view and to the front desk report. It would appear only after operations load the new rules |
+| Notice for guests who already started with old rules | A change of rules during a stay should be rare, and the attempt keeps working | Compare the quiz of the attempt with the current one of the building, and add a notice to the guest view and to the front desk report. It would appear only after operations load the new rules |
 | Web screen | Optional in the brief, which accepts documented HTTP calls | One page over the same API that blocks a third mark with `maxSelections` and shows the rule to pass |
+| Minor or major change of rules | Out of scope for now. Today any change of the text gives a new quiz, also a corrected typo | Compare both versions with an LLM or another method, and keep the quiz when the change is minor |
 
 ### Known limits
 
 - The checks by code do not understand meaning. A question can quote a real rule, have the right numbers and still be wrong. The review by a second LLM call covers part of this: in 90 saved questions from real runs it dropped 4, all wrong, and it missed at least 2 other weak ones.
-- Groq's free tier limited this account to 100 requests per day for each model when this was written, and a new quiz usually uses 1 to 3 for the questions and 1 for the review. Past that limit, new quizzes are made without the LLM. Stored quizzes do not use it.
-- When the review fails, for example because of a rate limit, the questions are used without it. `generation_runs.review` says if a quiz was reviewed. The review has its own model because Groq's free tier limits the tokens per minute of each model.
+- Groq's free tier limited this account to 100 requests per day for each model when this was written, and a new quiz usually uses 1 to 3 for the questions and 1 for the review. Past that limit, new quizzes are made without the LLM, and a later request tries again. Stored quizzes do not use it.
+- When the review fails, for example because of a rate limit, the questions are used without it. `generation_runs.review` says if a quiz was reviewed, and that quiz is not tried again. The review has its own model because Groq's free tier limits the tokens per minute of each model.
 - In a quiz made without the LLM, the wrong options are other values of the same rules, and some can give the answer away: "The building has ____ in the garage on level B1." offers "8 parking spots" and "7 days".
 - A quiz that is copied from another building with the same rules has no row of its own in `generation_runs`. Its review is in the row of the original quiz.
 - `passRule` shows the threshold of today's configuration. If it changes, an attempt already submitted keeps its result but shows the new threshold.
@@ -236,7 +247,7 @@ How each one works is explained above. The full list, with who decided each one 
 
 1. **Guest authentication and real bookings.** Today, someone with a quiz id and another guest's code can open that attempt or use up the retake. A signed link per booking would fix it.
 2. **Rate limiting and HTTPS.** The server listens on localhost only, so it also needs a host setting and a deployment.
-3. **A run on Supabase**, with a backup plan and versioned migrations. Today one SQL file creates what is missing, and it does not change existing tables.
+3. **A run on Supabase**, with a backup plan and versioned migrations. Today one SQL file creates what is missing.
 4. **Accounts for staff.** Today operations share one key.
 5. **Observability.** Each generation is already in `generation_runs`, but there is no route, alert or tool such as Langfuse to read it.
 6. **Sending the quiz** to guests before arrival.
@@ -283,7 +294,8 @@ The full log is in [`AI_LOG.md`](AI_LOG.md).
 | Second LLM that reviews the questions | 44 |
 | Retake | 13 |
 | Full review and fixes | 80 |
+| Old rules, retry of the LLM and the example | 14 |
 | **Total** | **TBD** |
 
 Phases 0 to 8 were on Dec 29 and add up to 5 hours 26 minutes, more than the 4 hours of the brief. With the rest, except the
-planning, it is 8 hours 3 minutes. This is clock time, and it includes the wait for my ok in several phases. Start and end times are in [`TIME_LOG.md`](TIME_LOG.md).
+planning, it is 8 hours 17 minutes. This is clock time, and it includes the wait for my ok in several phases. Start and end times are in [`TIME_LOG.md`](TIME_LOG.md).

@@ -48,15 +48,14 @@ Times in minutes, approximate. Core total: about 4 hours.
 
 - [x] **7. Reports** (25): most failed (by times shown) and per-guest report.
 - [x] **8. Real test** (15): Groq against the two URLs without changing code; save an example.
-  - Saved in `docs/EXAMPLE.md`. Harbor Lofts: 11 questions from the LLM. Pine Court: 10 from the LLM and 2 without it,
-    because of Groq's rate limit. Reading the 23 questions showed weak ones, listed at the end of the example.
+  - Saved in `docs/EXAMPLE.md`, and repeated with the final code: Harbor Lofts 12 questions and Pine Court 11, all from
+    the LLM and reviewed. The weak ones are listed at the end of the example.
 - [x] **9. README** (25): HOW TO RUN, ASSUMPTIONS, NOT BUILT, AI LOG, TIME SPENT and the 5 decisions.
   - Notes to include: the reservation code is not checked against real bookings (no booking data was provided);
     one quiz per reservation and building, taken by the guest who made the booking.
   - The most-missed report shows only the current quiz of the building; older quizzes stay reachable by quiz id.
   - A building is its id in `HOUSE_RULES_URLS`. Its rules and its link can change, but changing the id makes a new
     building.
-  - `docs/EXAMPLE.md` is from before the building ids: repeat it once after E3, or before the submission.
 
 ## If time allows (in this order)
 
@@ -70,10 +69,17 @@ Times in minutes, approximate. Core total: about 4 hours.
 - [x] Two reviews with a clean context that only report: the whole code, and the compliance with the brief. Pipe chooses
   what gets fixed.
 
+## Old rules and retry of the LLM (asked by Pipe after the review)
+
+- [x] We never send a new guest a quiz built from outdated rules; a guest who already started keeps their attempt's quiz, including the retake.
+  The new guest gets the current quiz with a notice, or a clear message if there is none.
+- [x] A quiz made without the LLM is tried again on a later request, with 15 minutes between tries.
+
 ## Next steps, not built (decided by Pipe, Dec 29)
 
 - E2. Notice for guests with an attempt on an old rules version.
 - E4. Web screen.
+- Detect whether a change of the rules is minor or major, with an LLM or another method. Out of scope for now.
 
 ## Submission (no later than Wed Dec 30, 3:00 p.m. Bogota time)
 

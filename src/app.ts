@@ -7,6 +7,7 @@ import { RulesFetchError } from "./sources/fetchRules.ts";
 
 const ATTEMPT_STATUS: Record<AttemptErrorKind, number> = {
   not_found: 404,
+  quiz_unavailable: 503,
   already_submitted: 409,
   invalid_answer: 422,
   unanswered: 422,

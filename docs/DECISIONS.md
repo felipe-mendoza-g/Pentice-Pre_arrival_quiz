@@ -26,7 +26,7 @@ Each one says who made it and why.
 
 | Topic | Decision | Who | Why |
 | --- | --- | --- | --- |
-| Reusing the quiz | Same content (hash) reuses the stored bank; if it changes, it is generated and validated again; if that fails, the no-LLM generator builds it from the new rules, and a quiz built from old rules is never used (updated Dec 29); each generation is logged | Pipe | Repeatability and traceability; a guest is never asked about rules that no longer exist |
+| Reusing the quiz | Same content (hash) reuses the stored bank; if it changes, it is generated and validated again; if that fails, the no-LLM generator builds it from the new rules, and a quiz built from old rules is never sent to a new guest (updated Dec 29); each generation is logged | Pipe | Repeatability and traceability; a guest is never asked about rules that no longer exist |
 | Question types | Single: 1 correct, 1 is marked. Multiple: exactly 2 correct, at most 2 are marked | Pipe | With 3 correct, guessing at random is easy |
 | Mark cap | The screen does not allow marking more than the maximum; the server responds 422 if more arrive | Pipe and Claude | The screen is optional; the server is the real defense |
 | Penalty | No penalty: each correct option marked in a multiple question is worth 2 points | Pipe | With the cap of 2 it is no longer possible to mark everything |
@@ -57,7 +57,7 @@ Each one says who made it and why.
 | --- | --- | --- | --- |
 | Bank mix | At least 8 non-critical questions per bank, topped up with the no-LLM generator if needed; at most 4 critical, extra ones are discarded and logged in `generation_runs` | Pipe (the minimum of 8); the maximum of 4 proposed by Claude, approved by Pipe | The first attempt needs 5 non-critical questions, and the other 3 or more guarantee a retake of at least 5 |
 | Retake fill | Critical questions from the reserve are used when non-critical ones run out, at most 2 critical per attempt | Claude, approved by Pipe | Filling only with non-critical questions could leave a retake of 3 |
-| Failed generation after a rules change | SPEC 7.4: same-content quiz or no-LLM generator, never a quiz from old rules | Claude, approved by Pipe | DECISIONS and SPEC contradicted each other |
+| Failed generation after a rules change | SPEC 7.4: same-content quiz or no-LLM generator, never a quiz from old rules for a new guest | Claude, approved by Pipe | DECISIONS and SPEC contradicted each other |
 | LLM model | `openai/gpt-oss-120b` on Groq, set in `LLM_MODEL`, never in the code | Claude, approved by Pipe | Production model with no shutdown date listed on Dec 29; supports strict JSON schema output |
 | Skill `mcollina/skills/fastify-best-practices` | Used by Claude Code during the build | Claude, approved by Pipe | Guidance for the API: routes, validation, errors and tests with `inject()` (phase 6) |
 | Skill `antfu/skills/vitest` | Used by Claude Code during the build | Claude, approved by Pipe | Guidance for writing the tests (from phase 1) |
@@ -96,7 +96,9 @@ Each one says who made it and why.
 | Same quiz requested twice at once | The requests share one generation | Claude, reported to Pipe | A request that hit the Groq limit could store the quiz without LLM and discard the good one |
 | Logs | Requests are logged without the query string, and unexpected errors with only their name, code, message and stack | Claude, reported to Pipe | Database errors carry the values of the row, such as the last name |
 | Options about other options | "Both A and B", "All of the above" and similar are forbidden in the prompt and rejected in the validation | Pipe | The options are mixed later, so they would point to the wrong ones |
-| New guest with an old link | The attempt uses the current quiz of the building: the one for the rules read last, among those that gave a quiz | Pipe, on Claude's proposal | The guest would answer about rules that no longer apply |
+| Outdated rules | We never send a new guest a quiz built from outdated rules; a guest who already started keeps their attempt's quiz, including the retake. A new guest with an old link gets the current quiz, with the notice "The building rules were updated; this is the current quiz." If the current rules have no quiz, the guest gets "We could not load your quiz. Please try again later or contact the front desk." | Pipe | The guest would answer about rules that no longer apply |
+| Retry of the LLM | A quiz made without the LLM, or completed without it because a call failed, is tried again on a later request, with 15 minutes between tries for the same rules. A better quiz replaces it for new guests; attempts already started do not change | Pipe; the 15 minutes and the condition proposed by Claude | One short failure of the LLM left a building with the weaker quiz until its rules changed |
+| Minor or major change of rules | Not detected: any change of the text gives a new quiz. Next step, out of scope for now | Pipe | It needs an LLM or another method to compare both versions |
 | Which rules are the current ones | The ones downloaded last, not the ones whose quiz was stored last | Pipe, on Claude's proposal | A slow generation of old rules could end after the one of the new rules |
 | Graphify | Not used | Pipe | Not needed for this project |
 
