@@ -61,3 +61,6 @@ Tool: Claude Code | Asked: the list of next steps, the time per phase, and a sea
 
 ## 10:45 - E4 - web screen
 Tool: Claude Code | Asked: a small web page, part of the delivery, because in a terminal it was hard to see who answers and what happens | Accepted: one page for guests and one for the staff over the same API, in plain HTML, CSS and JavaScript, without new dependencies | Changed or rejected: a reviewer agent found that the staff could get the guest link of one building while another one was selected, and that after a lost connection the page could show one answer and the server grade another. Both were fixed, with three smaller problems, and tried in a real browser. Those browser checks are not part of the automated tests
+
+## 11:36 - Closing - last review before publishing
+Tool: Claude Code | Asked: a last check of the code, the gaps and the brief | Accepted: an agent with a clean context compared the repo with the brief and followed the README. Every requirement was met | Changed or rejected: it found that a quiz of the test provider (`fake`) stays when a real key is added later, and that a guest could use an invented code to see the answers first. Both are now explained in the README, and three old lines of the spec were corrected. No code changed

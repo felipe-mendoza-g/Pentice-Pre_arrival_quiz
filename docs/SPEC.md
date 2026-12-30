@@ -42,12 +42,12 @@ A Node/TypeScript service that:
 
 ## 3. What they grade (global acceptance checklist)
 
-- [ ] The LLM output is validated, not trusted. A malformed generation does not take down the quiz.
-- [ ] The score is deterministic and covered by tests.
-- [ ] The LLM call has a timeout and a fallback.
-- [ ] Secrets only as names in `.env.example`. Never a real value in the repo or in the history.
-- [ ] The README is honest about what is a proof of concept.
-- [ ] The 5 decisions from the brief written in the README, one line each (section 9).
+- [x] The LLM output is validated, not trusted. A malformed generation does not take down the quiz.
+- [x] The score is deterministic and covered by tests.
+- [x] The LLM call has a timeout and a fallback.
+- [x] Secrets only as names in `.env.example`. Never a real value in the repo or in the history.
+- [x] The README is honest about what is a proof of concept.
+- [x] The 5 decisions from the brief written in the README, one line each (section 9).
 - Extras that add points (only if time is left): LLM observability, more than one generation
   strategy, a retake that does not repeat questions already answered correctly.
 
@@ -571,7 +571,7 @@ was left out because of time.
 | Retake | Decided by Pipe (Dec 28) | Only one; repeats missed questions and fills with random questions from the reserve, non-critical first, at most 2 critical (Dec 29) |
 | Security | Decided by Pipe (Dec 28) | See section 17 |
 | Second reviewer LLM | Decided by Pipe (Dec 28) | First extra, only if time is left; reviews the whole bank in one call (Dec 29) |
-| UI | Decided | Out of scope unless time is left |
+| UI | Decided by Pipe (Dec 30) | Built as an extra: a page for guests and one for the staff (8.1) |
 | Mandatory questions | Decided by Pipe (Dec 28) | Submit requires all; saved question by question |
 | Partial answer | Decided by Pipe (Dec 28) | Counts as partial in the score and in the report |
 | Correct options in multi | Decided by Pipe (Dec 28) | Exactly 2 |
@@ -614,7 +614,7 @@ Done on the night of Dec 28 (supporting and adversarial agents). Pipe decided th
   critical and the rule to pass (decided by Pipe, Dec 29). The correct answers and the
   quote only appear in the `submit` response, and only for that attempt.
 - IDs as random UUIDs; there are no attempt listings without a key.
-- Header `x-ops-token` with `OPS_TOKEN` on `POST /quizzes`, `GET /quizzes/:id` and `/reports/*`. Without it: 401.
+- Header `x-ops-token` with `OPS_TOKEN` on `GET /buildings`, `POST /quizzes`, `GET /quizzes/:id` and `/reports/*`. Without it: 401.
 - `building` can only be an id of `HOUSE_RULES_URLS` (prevents fetching outside URLs and spending the LLM).
 - Every body and parameter is validated with Zod; errors do not return internal stack traces.
 - Minimal personal data: reservation code and last name.
