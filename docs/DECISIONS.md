@@ -43,7 +43,7 @@ Each one says who made it and why.
 | Topic | Decision | Who | Why |
 | --- | --- | --- | --- |
 | Questions per attempt | 7, from a bank of 12 (5 in reserve) | Pipe, with the two agents | Leaves new questions for a retake and the guest takes less time |
-| First attempt | Always the same 7 questions for everyone, no randomness | Pipe | Reproducibility and a comparable most-failed report |
+| First attempt | Always the same 7 questions for everyone, no randomness (confirmed Dec 30) | Pipe | Reproducibility and a comparable most-failed report. The cost is that guests can share answers |
 | Retake | Only one (extra E1), only for guests who did not pass; repeats the failed ones and fills up to 7 with random non-critical questions from the reserve, then with critical ones from the reserve if those run out, never more than 2 critical per attempt (updated Dec 29) | Pipe | A guest who passed could lose the result. It reinforces what was failed without repeating what was right |
 | Critical questions | Decided by code by searching for phrases in the full sentence that contains the quote (updated Dec 29) (consequences, safety, minors, identity or access); always single answer; at most 2 per attempt, at the end | Pipe, with the two agents | Does not depend on the LLM and can be tested |
 | Time | 4 hours is a guide, not a hard limit; honest TIME SPENT | Pipe | The email says "about 4 hours" |

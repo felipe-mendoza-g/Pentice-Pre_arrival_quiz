@@ -77,9 +77,8 @@ Times in minutes, approximate. Core total: about 4 hours.
 
 ## Next steps, not built (decided by Pipe, Dec 29)
 
-- E2. Notice for guests with an attempt on an old rules version.
-- E4. Web screen.
-- Detect whether a change of the rules is minor or major, with an LLM or another method. Out of scope for now.
+The README has the full list, as the steps to take it to production (Dec 30). It includes E2 (notice for guests with an
+attempt on an old rules version), E4 (web screen) and detecting whether a change of the rules is minor or major.
 
 ## Submission (no later than Wed Dec 30, 3:00 p.m. Bogota time)
 
@@ -88,11 +87,11 @@ Times in minutes, approximate. Core total: about 4 hours.
 
 ## Pending, no fixed time
 
-- [ ] TIME SPENT in the README: Pipe gives the final times before the submission, including the planning of Dec 28
-  (now "TBD") and a review of the 5 h 26 min of build time.
+- [x] TIME SPENT in the README: about 1 h 30 min of planning and about 4 h of build, without the waits (Pipe, Dec 30).
 - [ ] Connect and test Supabase (run the migration against `DATABASE_URL`, about 15 min). Decided
   by Pipe on Dec 28: it stays as a pending item at the end, with no fixed time. If it is not done,
   the README says the app was verified on PGlite and that Supabase only needs `DATABASE_URL`.
 - [ ] Before making the repo public, remove `docs/LEARNINGS.md`, the brief PDF and `.claude/skills` from the repo and
-  the whole git history, and add `docs/LEARNINGS.md` to `.gitignore`. Ask Pipe before running it. `CLAUDE.md` stays.
+  the whole git history, and add `docs/LEARNINGS.md` to `.gitignore`. Also change Pipe's email in the commits to the
+  GitHub noreply address. Ask Pipe before running it. `CLAUDE.md` stays.
 

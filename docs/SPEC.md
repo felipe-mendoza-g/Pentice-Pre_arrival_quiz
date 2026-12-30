@@ -490,9 +490,8 @@ abruptly, and the submission goes out no later than 3:00 p.m. The first two were
 screen are next steps and are not built (decided by Pipe, Dec 29).
 Whatever is not reached stays in NOT BUILT with its plan.
 
-NOT BUILT (written plan, not code; extras move to built only if time is left): the extras not reached, Langfuse or other external observability, second
-generation strategy (by risk or by past errors), authentication,
-rate limiting, deployment, i18n.
+NOT BUILT (written plan, not code): the README has the list, as the steps to take it to production in three blocks:
+question quality, guests and front desk, and production (decided by Pipe, Dec 30).
 
 ## 12. Claude Code work harness
 

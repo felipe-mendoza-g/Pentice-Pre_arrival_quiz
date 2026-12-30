@@ -55,3 +55,6 @@ Tool: Claude Code | Asked: never send a new guest a quiz of outdated rules, and 
 
 ## 19:18 - Example of a real run, repeated
 Tool: Claude Code | Asked: repeat `docs/EXAMPLE.md` once with the final code and check every option against the rules | Accepted: both quizzes came from the LLM and were reviewed; the second LLM rejected one wrong question | Changed or rejected: one critical question of Pine Court has a confusing answer that the review did not reject. The run was kept as it came out, and the example says it
+
+## 09:04 - Closing: next steps, times and checks
+Tool: Claude Code | Asked: the list of next steps, the time per phase, and a search for keys in the files and the git history | Accepted: no keys found; the times come from the commits, `TIME_LOG.md` and the times of the messages | Changed or rejected: the first list said why each thing was left out. Pipe changed it to what we would do to take it to production, and kept the same first questions for every guest as a decision, not as a next step

@@ -1,6 +1,7 @@
 # Time log
 
-Bogota time. Planning on Dec 28 is not included in this table.
+Bogota time. Planning on Dec 28, about 1 h 30 min, is not included in this table. Start and end are clock times, so they
+include the waits for Pipe's ok. TIME SPENT in the README does not count those waits.
 
 | Phase | Date | Start | End | Notes |
 | --- | --- | --- | --- | --- |
@@ -19,3 +20,4 @@ Bogota time. Planning on Dec 28 is not included in this table.
 | E1. Retake | 2026-12-29 | 17:31 | 17:44 | Includes the wait for Pipe's ok |
 | Full review before the submission | 2026-12-29 | 17:44 | 19:04 | Two reviews, the fixes that Pipe chose and the wait for Pipe's ok |
 | Old rules, retry of the LLM and the example | 2026-12-29 | 19:04 | 19:18 | Pipe's ok came the next morning, at 08:44, and that wait is not included |
+| Closing: next steps, times and checks | 2026-12-30 | 08:44 | 09:04 | Two turns, with a wait for Pipe's ok between them |

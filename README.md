@@ -50,7 +50,8 @@ If port 3000 is busy, change `PORT` in `.env` and `API` in the commands below.
 
 ### The full flow
 
-In another terminal, with bash (on macOS, run `bash` first). The guest marks the first option of every question, so the result is probably a fail.
+In another terminal, with bash. On macOS, run `bash` first. On Windows, use Git Bash for all the commands, and first run
+`jq() { command jq "$@" | tr -d '\r'; }`, because `jq` can add a character there that breaks the ids. The guest marks the first option of every question, so the result is probably a fail.
 
 ```bash
 API=http://localhost:3000
@@ -222,14 +223,6 @@ How each one works is explained above. The full list, with who decided each one 
 
 ## NOT BUILT
 
-### Next, in this order
-
-| What | Why it was left out | How it would be done |
-| --- | --- | --- |
-| Notice for guests who already started with old rules | A change of rules during a stay should be rare, and the attempt keeps working | Compare the quiz of the attempt with the current one of the building, and add a notice to the guest view and to the front desk report. It would appear only after operations load the new rules |
-| Web screen | Optional in the brief, which accepts documented HTTP calls | One page over the same API that blocks a third mark with `maxSelections` and shows the rule to pass |
-| Minor or major change of rules | Out of scope for now. Today any change of the text gives a new quiz, also a corrected typo | Compare both versions with an LLM or another method, and keep the quiz when the change is minor |
-
 ### Known limits
 
 - The checks by code do not understand meaning. A question can quote a real rule, have the right numbers and still be wrong. The review by a second LLM call covers part of this: in 90 saved questions from real runs it dropped 4, all wrong, and it missed at least 2 other weak ones.
@@ -242,18 +235,40 @@ How each one works is explained above. The full list, with who decided each one 
 - The retake repeats the missed questions, and the guest already saw their correct answers. It checks that they read them, not that they knew them.
 - Critical rules are found by a list of phrases. A building that words them in another way needs new phrases.
 - Nobody approves a quiz before guests see it. Operations can read it with `GET /quizzes/:id`, but not edit or remove it.
+- There is no guest login. Someone with a quiz id and another guest's code can open that attempt or use up the retake.
+- It is not ready for the internet: operations share one key, there is no limit of requests, and last names and reservation codes are kept with no end date.
 
-### What production needs
+### Next steps
 
-1. **Guest authentication and real bookings.** Today, someone with a quiz id and another guest's code can open that attempt or use up the retake. A signed link per booking would fix it.
-2. **Rate limiting and HTTPS.** The server listens on localhost only, so it also needs a host setting and a deployment.
-3. **A run on Supabase**, with a backup plan and versioned migrations. Today one SQL file creates what is missing.
-4. **Accounts for staff.** Today operations share one key.
-5. **Observability.** Each generation is already in `generation_runs`, but there is no route, alert or tool such as Langfuse to read it.
-6. **Sending the quiz** to guests before arrival.
-7. **Data retention.** Last names and reservation codes are kept with no end date.
-8. **Different questions per guest.** All guests of a building get the same 7, which makes the report easy to compare but lets them share answers. A second way to choose them, for example by risk or by past errors, would go here.
-9. **Other languages.** The quiz, the critical phrases and the checks are only in English.
+With more time, this is how we would take it to production.
+
+**Question quality**
+
+- **Majority-vote review:** ask the reviewer several times, and keep a question only when most of its answers match the marked one.
+- **Human approval of each new quiz:** keep it as a draft until a person reads it and approves it. Guests get it only after that.
+- **More question-generation strategies:** choose the rules to ask about by section, by risk or by past mistakes.
+- **Minor or major change of rules:** compare both versions with an LLM or another method, and keep the quiz when the change is minor, such as a corrected typo.
+- **Other languages:** write the quiz in the language of the guest, and adapt the critical phrases and the checks.
+
+**Guests and front desk**
+
+- **Real reservations:** check each code against the booking system, and accept only active bookings of that building.
+- **Secure link per guest:** send a signed link that opens only the attempt of that booking.
+- **Automatic delivery:** send the link some days before arrival, and a reminder to guests who have not answered.
+- **Front desk dashboard:** show the next arrivals, who passed, who has not answered and the rules that each guest missed.
+- **Notice for attempts with old rules:** compare the quiz of the attempt with the current one, and tell the guest and the front desk when the rules changed.
+- **Web screen:** build one page over the same API that shows the rule to pass and blocks a third mark.
+
+**Production**
+
+- **Managed database and deployed backend:** use Supabase or another provider for Postgres, and deploy the server next to it.
+- **HTTPS:** serve every route through it, with a host setting so that the server is not only on localhost.
+- **Staff accounts:** replace the shared operations key with one account per person, with roles for operations and front desk.
+- **Rate limiting:** limit the requests per guest and per address, to protect the reservation codes and the quota of the LLM.
+- **LLM observability:** send each call to a tool such as Langfuse, with its cost, time, errors and rejected questions.
+- **Alerts:** warn the team when a quiz is made without the LLM, or when a building has no quiz (503).
+- **Backups and versioned migrations:** schedule backups, test a restore, and apply each change of the tables as a numbered migration.
+- **Data retention:** delete or anonymize last names and reservation codes some time after the stay.
 
 ## AI LOG
 
@@ -279,23 +294,26 @@ The full log is in [`AI_LOG.md`](AI_LOG.md).
 
 | Phase | Minutes |
 | --- | --- |
-| Planning, Dec 28 | TBD |
-| 0. Startup and tools | 49 |
-| 1. Scoring | 17 |
-| 2. Schema and validation | 14 |
-| 3. LLM and generation, with a real test | 61 |
-| 4. Database | 94 |
-| 5. Questions of an attempt | 25 |
-| 6. API and security | 19 |
-| 7. Reports | 27 |
-| 8. Real test with both buildings | 20 |
+| Planning, Dec 28 | 90 |
+| 0. Startup and tools | 48 |
+| 1. Scoring | 4 |
+| 2. Schema and validation | 9 |
+| 3. LLM and generation, with a real test | 35 |
+| 4. Database | 11 |
+| 5. Questions of an attempt | 9 |
+| 6. API and security | 9 |
+| 7. Reports | 10 |
+| 8. Real test with both buildings | 6 |
 | Fixed id per building | 8 |
-| 9. README | 12 |
-| Second LLM that reviews the questions | 44 |
-| Retake | 13 |
-| Full review and fixes | 80 |
+| 9. README | 4 |
+| Second LLM that reviews the questions | 23 |
+| Retake | 10 |
+| Full review and fixes | 26 |
 | Old rules, retry of the LLM and the example | 14 |
-| **Total** | **TBD** |
+| Closing: next steps, times and checks | 5 |
 
-Phases 0 to 8 were on Dec 29 and add up to 5 hours 26 minutes, more than the 4 hours of the brief. With the rest, except the
-planning, it is 8 hours 17 minutes. This is clock time, and it includes the wait for my ok in several phases. Start and end times are in [`TIME_LOG.md`](TIME_LOG.md).
+- **Planning:** about 1 h 30 min.
+- **Build:** about 4 h.
+- **Total:** about 5 h 30 min.
+
+The build times do not count the waits for my ok between phases. [`TIME_LOG.md`](TIME_LOG.md) has the start and end times, which include them.
