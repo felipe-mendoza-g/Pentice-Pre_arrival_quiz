@@ -58,3 +58,6 @@ Tool: Claude Code | Asked: repeat `docs/EXAMPLE.md` once with the final code and
 
 ## 09:04 - Closing: next steps, times and checks
 Tool: Claude Code | Asked: the list of next steps, the time per phase, and a search for keys in the files and the git history | Accepted: no keys found; the times come from the commits, `TIME_LOG.md` and the times of the messages | Changed or rejected: the first list said why each thing was left out. Pipe changed it to what we would do to take it to production, and kept the same first questions for every guest as a decision, not as a next step
+
+## 10:45 - E4 - web screen
+Tool: Claude Code | Asked: a small web page, part of the delivery, because in a terminal it was hard to see who answers and what happens | Accepted: one page for guests and one for the staff over the same API, in plain HTML, CSS and JavaScript, without new dependencies | Changed or rejected: a reviewer agent found that the staff could get the guest link of one building while another one was selected, and that after a lost connection the page could show one answer and the server grade another. Both were fixed, with three smaller problems, and tried in a real browser. Those browser checks are not part of the automated tests

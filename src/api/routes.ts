@@ -13,6 +13,7 @@ import { reservationKey } from "../reservation.ts";
 import type { FetchedRules } from "../sources/fetchRules.ts";
 import { ApiError } from "./errors.ts";
 import { toGuestView, toResultView } from "./views.ts";
+import { registerWebRoutes } from "./web.ts";
 
 export interface Services {
   config: Config;
@@ -44,6 +45,7 @@ export function registerRoutes(app: FastifyInstance, services: Services): void {
     await db.query("select 1");
     return { status: "ok", database: db.mode };
   });
+  registerWebRoutes(app);
   registerGuestRoutes(app, db, config.passThresholdPct);
   // Inside its own register, the key is needed for these routes and not for the others.
   app.register(async (operations) => {
@@ -111,6 +113,8 @@ function registerOperationsRoutes(app: FastifyInstance, { config, db, llm, fetch
     inProgress.set(key, started);
     return started;
   }
+
+  app.get("/buildings", async () => config.buildings.map(({ id, name }) => ({ id, name })));
 
   app.post("/quizzes", async (request, reply) => {
     const { building } = quizBody.parse(request.body ?? {});

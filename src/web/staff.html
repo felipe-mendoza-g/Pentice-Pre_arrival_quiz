@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hotel staff: pre-arrival quiz</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/web/style.css" />
+    <script type="module" src="/web/staff.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Hotel staff</h1>
+      <p class="soft">Create the quiz of a building, send its link to guests and see which rules they missed.</p>
+
+      <form id="enter">
+        <h2>Operations key</h2>
+        <div class="row">
+          <label>Key <input name="key" type="password" required autocomplete="off" /></label>
+          <button>Enter</button>
+        </div>
+        <p class="soft">It is the value of OPS_TOKEN. This page forgets it when you close or reload it.</p>
+        <div id="enter-error" aria-live="polite"></div>
+      </form>
+
+      <div id="tools" hidden>
+        <section>
+          <h2>1. Quiz of the building</h2>
+          <div class="row">
+            <label>Building <select id="building"></select></label>
+            <button id="create">Get the quiz</button>
+          </div>
+          <p class="soft">It reads the current rules. If they have no quiz yet, an LLM writes the questions and the code checks them.</p>
+          <div id="quiz" aria-live="polite"></div>
+        </section>
+
+        <section>
+          <h2>2. Result of a guest</h2>
+          <form id="find" class="row">
+            <label>Reservation code <input name="code" required maxlength="100" autocomplete="off" /></label>
+            <button class="second">Find</button>
+          </form>
+          <div id="guest" aria-live="polite"></div>
+        </section>
+
+        <section>
+          <h2>3. Most missed questions</h2>
+          <button id="missed-button" class="second">Show the report</button>
+          <div id="missed" aria-live="polite"></div>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

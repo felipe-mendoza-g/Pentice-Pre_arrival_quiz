@@ -8,7 +8,7 @@ Each one says who made it and why.
 | Topic | Decision | Who | Why |
 | --- | --- | --- | --- |
 | Time | Base in place Wed Dec 30 at 12:00 noon Bogota time; then details and extras without a hard cutoff; submission no later than 3:00 p.m. Bogota time | Pipe | Leaves time for a last review; the deadline is 5:10 p.m. |
-| Extras | In this order: second reviewer LLM (one call for the whole bank, to stay under Groq's token limit), retake, notice for guests with old rules, web screen (updated Dec 29). The first two were built; the last two are next steps, not built (Dec 29) | Pipe | The no-LLM fallback and the per-guest report moved to the core |
+| Extras | In this order: second reviewer LLM (one call for the whole bank, to stay under Groq's token limit), retake, notice for guests with old rules, web screen (updated Dec 29). The first two and the web screen were built; the notice is a next step (updated Dec 30) | Pipe | The no-LLM fallback and the per-guest report moved to the core |
 | Bank and critical questions | Move to the core (phases 2 and 5) | Pipe, on Claude's proposal | The pass rule needs the critical questions and each attempt draws its questions from the bank |
 
 ## Stack
@@ -99,6 +99,7 @@ Each one says who made it and why.
 | Outdated rules | We never send a new guest a quiz built from outdated rules; a guest who already started keeps their attempt's quiz, including the retake. A new guest with an old link gets the current quiz, with the notice "The building rules were updated; this is the current quiz." If the current rules have no quiz, the guest gets "We could not load your quiz. Please try again later or contact the front desk." | Pipe | The guest would answer about rules that no longer apply |
 | Retry of the LLM | A quiz made without the LLM, or completed without it because a call failed, is tried again on a later request, with 15 minutes between tries for the same rules. A better quiz replaces it for new guests; attempts already started do not change | Pipe; the 15 minutes and the condition proposed by Claude | One short failure of the LLM left a building with the weaker quiz until its rules changed |
 | Minor or major change of rules | Not detected: any change of the text gives a new quiz. Next step, out of scope for now | Pipe | It needs an LLM or another method to compare both versions |
+| Web screen | Two pages over the same API: one for guests and one for the staff, who enter the operations key. Plain HTML, CSS and JavaScript, with no new dependency (Dec 30) | Pipe asked for the screen; two pages and no framework proposed by Claude | In a terminal it was hard to see who does what. Two pages show that the guest answers, and that only the staff see the answers before |
 | Which rules are the current ones | The ones downloaded last, not the ones whose quiz was stored last | Pipe, on Claude's proposal | A slow generation of old rules could end after the one of the new rules |
 | Graphify | Not used | Pipe | Not needed for this project |
 

@@ -343,6 +343,8 @@ are correct:
 | Method and route | What it does | Errors |
 | --- | --- | --- |
 | `GET /health` | Status and DB mode (postgres or pglite) | |
+| `GET /`, `GET /staff`, `GET /web/*` | The web screen (8.1). Only the listed files, no key | 404 other files |
+| `GET /buildings` (operations key) | The id and name of each building, in the order of `HOUSE_RULES_URLS` | |
 | `POST /quizzes` `{building?}` (operations key) | Fetches the rules of a building (an id from `HOUSE_RULES_URLS`; the first one by default), returns the existing quiz for the hash or generates one | 400 unknown building, 502 could not fetch, 503 no valid quiz |
 | `GET /quizzes/:id` (operations key) | Operations view: questions, options, correct answers, quotes, `generated_by` | 404 |
 | `POST /attempts` `{quizId, reservationCode, lastName}` | Creates an attempt or returns the open one of this reservation in the building (reload), also if the rules changed after it started. A new attempt uses the current quiz of the building, also when `quizId` is an older one; if the rules changed, the response that starts the attempt has a `notice` (decided by Pipe, Dec 29) | 404 quiz; 503 `quiz_unavailable` if the current rules have no quiz |
@@ -361,6 +363,20 @@ Pipe, Dec 29). Every error has the shape `{ "error": "code", "message": "..." }`
 
 API documentation deliverables: `requests.http` (VS Code REST Client) and the same
 examples in curl in `HOW TO RUN`.
+
+### 8.1 Web screen (extra E4, decided by Pipe, Dec 30)
+
+Two pages in plain HTML, CSS and JavaScript, with no build step and no new dependency. The same server serves them, and
+they use the API like any other client.
+
+- Guest, `/?quiz=<quizId>`: starts or continues an attempt, saves each answer when it is marked, blocks a third mark,
+  submits, shows the result with the rules, and offers the retake. An answer that was not saved goes back to the last
+  saved one and says so. If no answer came back from the server, the page reads the saved answers again before it
+  submits, so that nothing is graded that the guest does not see marked.
+- Staff, `/staff`: asks for the operations key and keeps it only in memory. Gets the quiz of a building with its
+  answers and the link for guests, finds the result of a guest, and shows the most missed questions.
+- The pages never get the key or the correct answers from the server by themselves. Texts are inserted as text, never as
+  HTML, because an LLM wrote them. A content security policy only allows files and data from the same server.
 
 ## 9. README decisions (draft, one line each)
 
@@ -419,8 +435,10 @@ pre-arrival-quiz/
       client.ts            real provider (OpenAI-compatible) and fake provider
     api/
       routes.ts            the API routes
+      web.ts               serves the files of the web screen
       views.ts             what a guest sees before and after submitting
       errors.ts            an error with its HTTP status
+    web/                   the guest page and the staff page (HTML, CSS and JavaScript)
   test/
     *.test.ts              one file for each module with logic, and one for the API
     flow.test.ts           end-to-end flow with fake LLM and PGlite
@@ -486,8 +504,8 @@ with an attempt on an old version of the rules, 4) web screen (order updated by 
 second LLM and the screen are not started until the
 core has green tests and a README draft. Cutoff (decided by Pipe): on Wed Dec 30 at 12:00 noon the
 base has to be in place; from then on only details and extras, without dropping anything
-abruptly, and the submission goes out no later than 3:00 p.m. The first two were built; the notice and the
-screen are next steps and are not built (decided by Pipe, Dec 29).
+abruptly, and the submission goes out no later than 3:00 p.m. The first two and the screen were built (the screen
+decided by Pipe on Dec 30); the notice is a next step and is not built.
 Whatever is not reached stays in NOT BUILT with its plan.
 
 NOT BUILT (written plan, not code): the README has the list, as the steps to take it to production in three blocks:

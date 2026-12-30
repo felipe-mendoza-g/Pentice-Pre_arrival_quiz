@@ -3,14 +3,14 @@
 A Node.js and TypeScript service that reads a building's house rules from a URL, builds a quiz with an LLM, runs it for a
 guest, scores it, and tells the front desk which rules were misunderstood.
 
-State: the full flow works through a REST API, for the two buildings of the brief, with automated tests. Generation,
+State: the full flow works in the browser and through a REST API, for the two buildings of the brief, with automated tests. Generation,
 validation, scoring and storage handle failures and are tested. The rest is still a proof of concept: there is no guest
-login, web screen or deployment, and nothing sends the quiz to guests. Code and a second LLM call check each question,
+login or deployment, and nothing sends the quiz to guests. Code and a second LLM call check each question,
 but nobody approves the quiz, so a weak question can still pass. See [NOT BUILT](#not-built).
 
 ## HOW TO RUN
 
-You need Node 22.12 or newer. The example calls also use `curl` and `jq`. No database account is needed.
+You need Node 22.12 or newer. The example calls of the API also use `curl` and `jq`; the web screen does not need them. No database account is needed.
 
 ```bash
 npm install
@@ -48,7 +48,14 @@ npm run dev
 
 If port 3000 is busy, change `PORT` in `.env` and `API` in the commands below.
 
-### The full flow
+### In the browser
+
+1. Open <http://localhost:3000/staff> and enter the operations key, `local-ops-key` with the `.env` above.
+2. Choose a building and get its quiz. The page shows every question with its answer and its rule, and a link for guests.
+3. Open that link. It is what a guest sees: write any reservation code and last name, answer, and submit.
+4. Go back to the staff page to find that guest by the reservation code, and to see the most missed questions.
+
+### The full flow with the API
 
 In another terminal, with bash. On macOS, run `bash` first. On Windows, use Git Bash for all the commands, and first run
 `jq() { command jq "$@" | tr -d '\r'; }`, because `jq` can add a character there that breaks the ids. The guest marks the first option of every question, so the result is probably a fail.
@@ -117,6 +124,8 @@ TEST_DATABASE_URL=postgres://user:password@localhost:5432/test_db npm test
 
 | Route | Who | What it does |
 | --- | --- | --- |
+| `GET /` and `GET /staff` | anyone | The web pages of the guest and of the staff. The staff page asks for the operations key and works through the routes below |
+| `GET /buildings` | operations | The id and name of each building |
 | `GET /health` | anyone | Says if the server and its database answer |
 | `POST /quizzes` | operations | Reads the rules of a building and returns the id of its quiz, new or stored |
 | `GET /quizzes/:id` | operations | Full quiz, with correct answers and quoted rules |
@@ -255,9 +264,8 @@ With more time, this is how we would take it to production.
 - **Real reservations:** check each code against the booking system, and accept only active bookings of that building.
 - **Secure link per guest:** send a signed link that opens only the attempt of that booking.
 - **Automatic delivery:** send the link some days before arrival, and a reminder to guests who have not answered.
-- **Front desk dashboard:** show the next arrivals, who passed, who has not answered and the rules that each guest missed.
+- **Front desk dashboard:** today the staff page finds one guest at a time. Show the next arrivals, who passed, who has not answered and the rules that each guest missed.
 - **Notice for attempts with old rules:** compare the quiz of the attempt with the current one, and tell the guest and the front desk when the rules changed.
-- **Web screen:** build one page over the same API that shows the rule to pass and blocks a third mark.
 
 **Production**
 
@@ -311,6 +319,7 @@ The full log is in [`AI_LOG.md`](AI_LOG.md).
 | Full review and fixes | 26 |
 | Old rules, retry of the LLM and the example | 14 |
 | Closing: next steps, times and checks | 5 |
+| Web screen | 9 |
 
 - **Planning:** about 1 h 30 min.
 - **Build:** about 4 h.

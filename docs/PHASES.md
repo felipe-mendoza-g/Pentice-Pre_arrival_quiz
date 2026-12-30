@@ -75,10 +75,14 @@ Times in minutes, approximate. Core total: about 4 hours.
   The new guest gets the current quiz with a notice, or a clear message if there is none.
 - [x] A quiz made without the LLM is tried again on a later request, with 15 minutes between tries.
 
+## Web screen (E4, asked by Pipe on Dec 30)
+
+- [x] A page for guests and a page for the staff, over the same API, without new dependencies.
+
 ## Next steps, not built (decided by Pipe, Dec 29)
 
 The README has the full list, as the steps to take it to production (Dec 30). It includes E2 (notice for guests with an
-attempt on an old rules version), E4 (web screen) and detecting whether a change of the rules is minor or major.
+attempt on an old rules version) and detecting whether a change of the rules is minor or major.
 
 ## Submission (no later than Wed Dec 30, 3:00 p.m. Bogota time)
 

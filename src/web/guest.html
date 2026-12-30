@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pre-arrival quiz</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/web/style.css" />
+    <script type="module" src="/web/guest.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Pre-arrival quiz</h1>
+      <p class="soft">A short quiz about the rules of the building where you will stay.</p>
+
+      <section id="no-link" hidden>
+        <h2>Open the link of your booking</h2>
+        <p>This page needs the link that the hotel sent you.</p>
+        <p><a href="/staff">I work at the hotel</a></p>
+      </section>
+
+      <form id="start" hidden>
+        <h2>Your booking</h2>
+        <div class="row">
+          <label>Reservation code <input name="code" required maxlength="100" autocomplete="off" /></label>
+          <label>Last name <input name="lastName" required maxlength="100" autocomplete="family-name" /></label>
+          <button>Start the quiz</button>
+        </div>
+        <p class="soft">If you already started, use the same code to continue.</p>
+      </form>
+
+      <div id="content" aria-live="polite" tabindex="-1"></div>
+    </main>
+  </body>
+</html>
