@@ -24,3 +24,6 @@ include the waits for Pipe's ok. TIME SPENT in the README does not count those w
 | E4. Web screen | 2026-12-30 | 10:36 | 10:45 | Pipe's ok came at 11:21, and that wait is not included |
 | Last review | 2026-12-30 | 11:32 | 11:36 | |
 | README: plan, folders and setup | 2026-12-30 | 15:07 | 15:09 | |
+| Change 1: updates when the rules change every week | 2026-12-31 | 11:20 | 11:51 | Branch `change-1`. The wait for Pipe's ok is not included |
+| Change 1: the traffic light, its tests with Groq and the review | 2027-01-01 | 18:44 | 19:02 | The tests of the prompts before this are not included |
+| Change 1: one letter, the time at the end of a sentence and the second review | 2027-01-01 | 19:05 | 19:17 | |

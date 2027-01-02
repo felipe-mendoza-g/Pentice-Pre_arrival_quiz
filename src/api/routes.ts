@@ -7,10 +7,12 @@ import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
 import { type Attempt, type BuildingRules, getAttempt, getQuiz, saveSource } from "../db/repo.ts";
 import { getGuestReport, getMostMissed } from "../db/reports.ts";
+import { markTold, saveStay } from "../db/stays.ts";
 import type { LlmClient } from "../llm/client.ts";
 import { getQuizForRules, type PublishedQuiz } from "../quiz/publish.ts";
 import { reservationKey } from "../reservation.ts";
 import type { FetchedRules } from "../sources/fetchRules.ts";
+import { checkGuests } from "../updates/check.ts";
 import { ApiError } from "./errors.ts";
 import { toGuestView, toResultView } from "./views.ts";
 import { registerWebRoutes } from "./web.ts";
@@ -36,6 +38,22 @@ const shortText = z
 const reservationCode = shortText.refine((code) => reservationKey(code) !== "", "must have letters or digits");
 const guestBody = z.strictObject({ quizId: uuid, reservationCode, lastName: shortText });
 
+// Postgres rejects the year 0.
+const stayDate = z.iso.date().refine((date) => date >= "2000-01-01", "must be from the year 2000 on");
+// Null or missing means that the booking does not say it.
+const fact = z.boolean().nullable().default(null);
+const stayBody = z
+  .strictObject({
+    quizId: uuid,
+    reservationCode,
+    arrival: stayDate,
+    departure: stayDate,
+    hasVehicle: fact,
+    hasPets: fact,
+  })
+  .refine(({ arrival, departure }) => arrival <= departure, { path: ["departure"], message: "must not be before the arrival" });
+const toldBody = z.strictObject({ rulesVersion: uuid });
+
 const RULES_UPDATED = "The building rules were updated; this is the current quiz.";
 
 export function registerRoutes(app: FastifyInstance, services: Services): void {
@@ -52,6 +70,7 @@ export function registerRoutes(app: FastifyInstance, services: Services): void {
     operations.addHook("onRequest", async (request) => checkOpsKey(request, config.opsToken));
     registerOperationsRoutes(operations, services);
     registerReportRoutes(operations, services);
+    registerUpdateRoutes(operations, services);
   });
 }
 
@@ -146,6 +165,31 @@ function registerReportRoutes(app: FastifyInstance, { config, db }: Services): v
     const report = await getGuestReport(db, building.id, reservationCode);
     if (!report) throw new ApiError(404, "not_found", "This reservation has not submitted a quiz in this building");
     return { building: { id: building.id, name: building.name }, ...report };
+  });
+}
+
+/** For the rules that change every week: who already got a message, and who needs an update. */
+function registerUpdateRoutes(app: FastifyInstance, { config, db, llm }: Services): void {
+  const checkBody = z.strictObject({ building: configuredBuilding(config) });
+
+  app.post("/stays", async (request) => {
+    const stayId = await saveStay(db, stayBody.parse(request.body));
+    if (!stayId) throw new ApiError(404, "not_found", "This quiz does not exist");
+    return { stayId };
+  });
+
+  app.post("/rules-updates", async (request) => {
+    const { building } = checkBody.parse(request.body);
+    const today = new Date().toISOString().slice(0, 10);
+    const check = await checkGuests(db, building, llm, { timeoutMs: config.llm.timeoutMs, today });
+    return { building: { id: building.id, name: building.name }, ...check };
+  });
+
+  app.post("/stays/:id/told", async (request, reply) => {
+    const { id } = idParams.parse(request.params);
+    const found = await markTold(db, id, toldBody.parse(request.body).rulesVersion);
+    if (!found) throw new ApiError(404, "not_found", "This building does not have this stay or this version of the rules");
+    return reply.status(204).send();
   });
 }
 

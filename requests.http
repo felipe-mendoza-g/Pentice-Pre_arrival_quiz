@@ -54,5 +54,29 @@ x-ops-token: {{opsToken}}
 GET {{host}}/reports/guests?building={{building}}&reservationCode=HB-1042
 x-ops-token: {{opsToken}}
 
+### Operations: this reservation got the pre-arrival message with the link of the quiz.
+# Send it again if the booking changes. Leave out what the booking does not say.
+# @name stay
+POST {{host}}/stays
+x-ops-token: {{opsToken}}
+Content-Type: application/json
+
+{ "quizId": "{{quiz.response.body.quizId}}", "reservationCode": "HB-1042", "arrival": "2030-01-10", "departure": "2030-01-12", "hasVehicle": false }
+
+### Operations, every week and after POST /quizzes: the guests that need an update, and its text
+# @name updates
+POST {{host}}/rules-updates
+x-ops-token: {{opsToken}}
+Content-Type: application/json
+
+{ "building": "{{building}}" }
+
+### Operations: this guest got the update. It only works when the request above returned a guest.
+POST {{host}}/stays/{{updates.response.body.guests[0].stayId}}/told
+x-ops-token: {{opsToken}}
+Content-Type: application/json
+
+{ "rulesVersion": "{{updates.response.body.guests[0].rulesVersion}}" }
+
 ### Without the key, operations routes answer 401
 GET {{host}}/quizzes/{{quiz.response.body.quizId}}

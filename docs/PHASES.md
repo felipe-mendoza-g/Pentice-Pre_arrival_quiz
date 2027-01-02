@@ -79,6 +79,10 @@ Times in minutes, approximate. Core total: about 4 hours.
 
 - [x] A page for guests and a page for the staff, over the same API, without new dependencies.
 
+## Change 1: updates when the rules change every week (Pentice, Dec 31, branch `change-1`)
+
+- [x] A guest who already got the pre-arrival message gets an update only if a rule that affects their stay changed.
+
 ## Next steps, not built (decided by Pipe, Dec 29)
 
 The README has the full list, as the steps to take it to production (Dec 30). It includes E2 (notice for guests with an

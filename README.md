@@ -5,7 +5,7 @@ guest, scores it, and tells the front desk which rules were misunderstood.
 
 State: the full flow works in the browser and through a REST API, for the two buildings of the brief, with automated tests. Generation,
 validation, scoring and storage handle failures and are tested. The rest is still a proof of concept: there is no guest
-login or deployment, and nothing sends the quiz to guests. Code and a second LLM call check each question,
+login or deployment, and nothing sends the quiz or the updates to guests. Code and a second LLM call check each question,
 but nobody approves the quiz, so a weak question can still pass. See [NOT BUILT](#not-built).
 
 ## HOW TO RUN
@@ -187,6 +187,7 @@ src/
   attempts.ts     what a guest can do: start, answer, submit, retake
   scoring.ts      the formulas of the brief
   db/             tables, saved data and reports
+  updates/        compares two versions of the rules and decides which guests need an update
   api/            the routes, and what each person is allowed to see
   web/            the guest page and the staff page
 test/             automated tests, almost all with the name of the file they test
@@ -204,7 +205,8 @@ Where to look first:
 | Timeouts, retries and what happens when the LLM fails | `src/quiz/generate.ts` |
 | Which rules are critical | `src/quiz/critical.ts` |
 | Reload, submit and retake | `src/attempts.ts` |
-| The data model | `src/db/migrations/001_init.sql` |
+| Which guests get an update when the rules change | `src/updates/check.ts` and `src/updates/affected.ts` |
+| The data model | `src/db/migrations/` |
 | The routes and the operations key | `src/api/routes.ts` |
 | What a guest can see before and after submitting | `src/api/views.ts` |
 | The most missed questions | `src/db/reports.ts` |
@@ -233,6 +235,42 @@ The rules count as updated once operations load them with `POST /quizzes`.
 - If the current rules have no quiz, because it could not be built or is still being built, a new guest gets a 503: "We could not load your quiz. Please try again later or contact the front desk."
 - The notice is only in the answer that starts the attempt, not after a reload.
 
+### Updates to guests who already got the message
+
+The rules can change every week. A guest who already got the pre-arrival message gets an update only if a rule that affects
+their stay changed.
+
+1. **Note who got the message.** Whoever sends it, a person or a tool, calls `POST /stays` with the quiz of the link, the reservation, the dates and, if the booking says it, whether the guest brings a vehicle or pets. The app already knows which rules that quiz came from, so the stay remembers the version that the guest got.
+2. **Every week**, a scheduled job calls `POST /quizzes`, which reads the new rules, and then `POST /rules-updates`.
+3. **Compare.** Code compares, sentence by sentence, the current rules with the ones in the last message of each guest. It does not use the ones of last week, so a guest who missed a week still gets every change, and a rule that changed and went back is not a change. Format, order inside a section, the way to write a value ("4 p.m." and "4:00 PM") and the date of the file do not count.
+4. **Is the change real?** A traffic light decides. *Green:* only the format or a "please" changed, so nobody is told. *Red:* a word or a number changed, or words swapped, so it is real. *Yellow:* the same words, but a whole part of the sentence moved ("The pool closes at 8 PM", "At 8 PM the pool closes"), or a word changed in one letter, which can be a typo or another word ("garage", "garbage"). Only then the LLM gives its opinion, once for each pair of versions, and the answer is stored.
+5. **Does it apply to this guest?** Only code decides. A section about vehicles ("Parking", "Cars") goes to guests who bring one, and a section about pets to guests who bring one. A rule that starts with "Check-in", in the section about the arrival, goes to guests who have not arrived. Everything else goes to everyone. If a fact is unknown, the guest is told. Stays that are over are skipped.
+6. **Send and confirm.** The answer has the text for each guest, written by code with the exact rules, and the reason for each change that does not affect the stay. The system sends it and calls `POST /stays/:id/told`. Without that confirmation, the next check returns the update again, so the system must repeat the call until it answers 204.
+
+<details>
+<summary>Try it</summary>
+
+With the server running and the variables of [the full flow](#the-full-flow-with-the-api):
+
+```bash
+# 1. The guest got the message with the link of this quiz. This guest comes without a car.
+STAY=$(curl -s -X POST "$API/stays" -H "x-ops-token: $OPS_TOKEN" -H "content-type: application/json" \
+  -d "{\"quizId\":\"$QUIZ_ID\",\"reservationCode\":\"$RESERVATION\",\"arrival\":\"2030-01-10\",\"departure\":\"2030-01-12\",\"hasVehicle\":false}")
+echo "$STAY"
+```
+
+Now the building changes its rules: put a new version of the file at a new link, write it in `HOUSE_RULES_URLS` with the
+same id, and restart the server. Then run the weekly check:
+
+```bash
+curl -s -X POST "$API/quizzes" -H "x-ops-token: $OPS_TOKEN" -H "content-type: application/json" -d "{\"building\":\"$BUILDING\"}" | jq
+curl -s -X POST "$API/rules-updates" -H "x-ops-token: $OPS_TOKEN" -H "content-type: application/json" -d "{\"building\":\"$BUILDING\"}" | jq
+```
+
+With `LLM_PROVIDER=fake`, without a key or when the LLM is down, green and red work the same, and the yellow changes count as real (`"judged": false`).
+
+</details>
+
 ### Data model
 
 | Table | What it is | Can it change? |
@@ -243,6 +281,8 @@ The rules count as updated once operations load them with `POST /quizzes`.
 | `attempt_questions` | The questions, order and weights of one attempt | No |
 | `answers` | Marked options and points per question | Until submitted |
 | `generation_runs` | Log of each generation: model, time, tokens, rejected questions and why | No |
+| `stays` | A reservation that got the pre-arrival message, its facts, and the rules version of its last message | Yes |
+| `rule_comparisons` | What changed between two versions of the rules, with the color of each change | No |
 
 "No" means that no route or function of the app changes it. The database itself does not block a manual change.
 
@@ -294,6 +334,9 @@ Code decides this from a list in `src/quiz/critical.ts`, not the LLM. The guest 
 | `PUT /attempts/:id/answers/:questionId` | guest | Saves or replaces one answer |
 | `POST /attempts/:id/submit` | guest | Scores and closes the attempt |
 | `POST /attempts/:id/retake` | guest | Starts the only retake of a submitted attempt that did not pass |
+| `POST /stays` | operations | Notes that a reservation got the pre-arrival message, or changes the facts of its booking |
+| `POST /rules-updates` | operations | Which guests of a building need an update now, with its text. It sends nothing |
+| `POST /stays/:id/told` | operations | Confirms that a guest got the update to a version of the rules |
 | `GET /reports/most-missed?building=&quizId=` | operations | Questions of one quiz, from most to least missed. Only first attempts count |
 | `GET /reports/guests?building=&reservationCode=` | operations | Latest result of one reservation and the rules it missed |
 
@@ -311,11 +354,12 @@ How each one works is explained above. The full list, with who decided each one 
 
 ## ASSUMPTIONS
 
-- One quiz per reservation, taken by the guest who made the booking. If the rules change during a stay, there is no second quiz.
+- One quiz per reservation, taken by the guest who made the booking. If the rules change during a stay, there is no second quiz: the guest gets an update.
 - The reservation code is not checked against real bookings, because no booking data was provided. Any code with letters or digits is accepted. Case, spaces, accents and symbols are ignored, so `hb 1042` is the same as `HB-1042`.
 - The code identifies the guest inside one building. The last name is stored for the front desk and is not checked.
 - A building is its id in `HOUSE_RULES_URLS`. Its rules and its link can change, but changing the id makes a new building.
 - New rules are read when operations call `POST /quizzes`. There is no automatic check. The links in the example `.env` point to a fixed version of each file, so to try new rules, change the link and restart the server.
+- The booking says the dates, and it can say if the guest brings a vehicle or pets (service animals too). No such data was provided, so whoever sends the messages gives it with `POST /stays`. A reservation without that call gets no updates.
 - The current quiz of a building is the newest one for the rules that were read last. The most-missed report shows it by default. If those rules have no quiz, the report shows the one before and does not say so. After a new quiz, the report starts from zero. Other quizzes, of earlier rules or replaced by a better one, are available by `quizId`.
 - "5 to 8 questions" is the 7 of an attempt. The bank of 11 or 12 is only where they come from.
 - A wrong mark in a multiple question does not subtract points. Marking everything is not possible, because only 2 marks are accepted. A penalty (`C/T - W/T`, with a floor of 0) was considered and left out.
@@ -337,6 +381,11 @@ How each one works is explained above. The full list, with who decided each one 
 - `passRule` shows the threshold of today's configuration. If it changes, an attempt already submitted keeps its result but shows the new threshold.
 - Only four kinds of invented consequence are detected: towing, a ticket or fine, the end of the stay and a lost refund.
 - The retake repeats the missed questions, and the guest already saw their correct answers. It checks that they read them, not that they knew them.
+- An update is sent when in doubt. A rule that is written again with other words is sent as a change, although it asks for the same. In a test with Groq and 60 invented changes, no real change was missed, and 7 of the 22 that only changed the wording were sent. Most of them helped to correct the code, so they do not prove that it cannot fail. A new title for a section also sends its rules.
+- If the booking changes after an update, for example a guest who now brings a pet, the next update compares with the first message. It can repeat a change that the guest already knows, and it can miss a rule that changed and went back.
+- A sentence that depends on the one before it, such as "It is closed on Mondays", is not seen as a change if it only moves inside its section.
+- The LLM decides if a word that changed in one letter is a typo, and it can be wrong. In the same test, with 16 more changes, it saw "garage" and "garbage" every time, but took "clothes" and "cloths" as a typo, and changed its answer with two other rare pairs. The code does not see a change of punctuation only.
+- Who a rule is for depends on the title of its section. In Harbor Lofts the rules about pets are in "Smoking and pets", so they go to everyone. A rule for everyone inside "Parking", such as "Do not walk through the garage", does not reach a guest without a vehicle. A rule that starts with "Check-in" and adds something for the rest of the stay is found with a list of words, such as "key" or "deposit", and the list is not complete.
 - Critical rules are found by a list of phrases. A building that words them in another way needs new phrases.
 - Nobody approves a quiz before guests see it. Operations can read it with `GET /quizzes/:id`, but not edit or remove it.
 - A guest could see the correct answers with an invented code, and then pass with the real one: any code is accepted, and everyone gets the same first attempt. Checking each code against real bookings closes this.
@@ -352,16 +401,16 @@ With more time, this is how we would take it to production.
 - **Majority-vote review:** ask the reviewer several times, and keep a question only when most of its answers match the marked one.
 - **Human approval of each new quiz:** keep it as a draft until a person reads it and approves it. Guests get it only after that.
 - **More question-generation strategies:** choose the rules to ask about by section, by risk or by past mistakes.
-- **Minor or major change of rules:** compare both versions with an LLM or another method, and keep the quiz when the change is minor, such as a corrected typo.
+- **Minor or major change of rules:** updates already tell them apart, but any change of the text still makes a new quiz. Use the same comparison to keep the quiz when the change is minor, such as a corrected typo.
 - **Other languages:** write the quiz in the language of the guest, and adapt the critical phrases and the checks.
 
 **Guests and front desk**
 
 - **Real reservations:** check each code against the booking system, and accept only active bookings of that building.
 - **Secure link per guest:** send a signed link that opens only the attempt of that booking.
-- **Automatic delivery:** send the link some days before arrival, and a reminder to guests who have not answered.
+- **Automatic delivery:** send the link some days before arrival, the updates of the rules, and a reminder to guests who have not answered. Today the app decides who needs an update and writes it, and another system sends it.
 - **Front desk dashboard:** today the staff page finds one guest at a time. Show the next arrivals, who passed, who has not answered and the rules that each guest missed.
-- **Notice for attempts with old rules:** compare the quiz of the attempt with the current one, and tell the guest and the front desk when the rules changed.
+- **Notice for attempts with old rules:** the guest gets the update, but the front desk does not see that the attempt was about older rules.
 
 **Production**
 
@@ -390,6 +439,7 @@ each phase, another agent with a clean context looked for errors. Two public ski
 - **API:** a database error wrote the guest's last name to the log, and two simultaneous requests could store the quiz without LLM and discard the good one. Both were fixed with tests.
 - **Reports:** I asked if an attempt was unique per building. It was unique per version of the quiz, so a change of rules allowed a second quiz. Attempts, quizzes and reports now belong to one building.
 - **Buildings:** the AI identified a building by its URL, so publishing the rules at a new link would have created another building and lost its reservations and reports. I saw it, and each building now has a fixed id.
+- **Updates of the rules:** in the first version the LLM also said which guests a rule was for, and it said that a new check-out time only matters before the arrival. I asked to measure it before trusting it. With 30 changes, 6 times each, it always said that "Only children can use the small pool" and "Children can only use the small pool" mean the same, and a prompt with categories was worse. So code now decides, and the LLM only gives its opinion about a part of a sentence that moved.
 - **Final review:** two agents that had not seen the work read the whole repo. A new guest with an old link could start a quiz of old rules, and an option such as "Both A and B" was accepted although the options are mixed later. Both were fixed with tests.
 
 The full log is in [`AI_LOG.md`](AI_LOG.md).
@@ -421,3 +471,4 @@ The full log is in [`AI_LOG.md`](AI_LOG.md).
 - **Planning:** about 1 h 30 min.
 - **Build:** about 4 h.
 - **Total:** about 5 h 30 min.
+- **Change 1 (branch `change-1`):** about 30 min on Dec 31 and about 30 min on Jan 1, not included above. The tests of the prompts with Groq, before the second part, are not counted.

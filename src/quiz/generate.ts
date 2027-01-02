@@ -154,7 +154,7 @@ async function review(result: LlmResult, markdown: string, llm: LlmClient, timeo
 }
 
 /** One retry, only for problems that can pass on their own: a timeout or a provider error. */
-async function completeWithRetry(
+export async function completeWithRetry(
   llm: LlmClient,
   prompt: LlmPrompt,
   timeoutMs: number,

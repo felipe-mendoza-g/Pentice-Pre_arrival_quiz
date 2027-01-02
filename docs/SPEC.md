@@ -134,6 +134,16 @@ generation_runs(id uuid pk, source_id uuid fk, quiz_id uuid null, provider text,
                 prompt_version text, latency_ms int, tokens_in int null, tokens_out int null,
                 outcome text, from_llm int, from_deterministic int, rejected jsonb, error text null, review_model text null, review text,
                 created_at timestamptz)
+
+-- stays (change-1): a reservation that already got the pre-arrival message
+stays(id uuid pk, building text, reservation_code text, reservation_key text, arrival date, departure date,
+      has_vehicle boolean null, has_pets boolean null,
+      first_source_id uuid fk sources, told_source_id uuid fk sources, told_at timestamptz, created_at timestamptz, unique(building, reservation_key))
+-- first_source_id: the rules of the pre-arrival message. told_source_id: the rules of the last message. It only moves when an update is confirmed as sent
+
+-- rule_comparisons (change-1): what changed between two versions, so that the LLM is asked at most once for each pair
+rule_comparisons(from_source_id uuid fk, to_source_id uuid fk, changes jsonb, created_at timestamptz,
+                 primary key(from_source_id, to_source_id))
 ```
 
 Rules:
@@ -378,6 +388,40 @@ they use the API like any other client.
 - The pages never get the key or the correct answers from the server by themselves. Texts are inserted as text, never as
   HTML, because an LLM wrote them. A content security policy only allows files and data from the same server.
 
+### 8.2 Updates when the rules change every week (change-1, Dec 31)
+
+Requirement of Pentice: "The building now updates its house rules every week. A guest who already got the pre-arrival
+message must get an update only if a rule that affects their stay changed."
+
+| Method and route (operations key) | What it does | Errors |
+| --- | --- | --- |
+| `POST /stays` `{quizId, reservationCode, arrival, departure, hasVehicle?, hasPets?}` | Notes that the reservation got the message with this quiz. Sent again, it only changes the facts of the booking, not the rules that the guest was told. If the booking had ruled out a group and now it does not, the guest is compared again with the first message, because no update told those rules | 400 dates; 404 quiz |
+| `POST /rules-updates` `{building}` | For each stay that is not over and whose last message had other rules: the changes, the text to send (null when none affects the stay) and why each other change does not affect it. It sends nothing | 400 building |
+| `POST /stays/:id/told` `{rulesVersion}` | The guest got the update, so the next checks compare with that version | 404 stay, or version of another building |
+
+- **Change:** a sentence that is new, removed or different inside its section, after ignoring format, order and the way to
+  write a value. Signs such as "$" or "<" count. The text above the first section is compared too, every heading starts a
+  section, and the date of the file is ignored. Two sentences with at least half of their words in common are two
+  versions of one rule.
+- **Is it real?** A traffic light in `light.ts`:
+  - green: the same words in the same order, without the filler ("the", "please"). Not real.
+  - red: new, removed, in another section, or with another word, number or sign, or with words that swapped. Real.
+  - yellow: one letter of a word is missing, or its letters changed places (a typo, or "garage" and "garbage"), or the
+    words are the same but the end of the sentence moved to the start. The LLM gives its opinion. A move is red
+    with "only", "just", "exclusively", "solely", "and" or "or", or when a version ends in "not": there the moved part can
+    refer to something else, and the LLM failed.
+- **Does it apply to the guest?** Code only, in `affected.ts`. When every word of the title of the section is about
+  vehicles or about pets, only guests who bring one. When the title is about the arrival, and the sentence starts with
+  "Check-in" and does not name something of the rest of the stay (check-out, deposit, key, door, visitors), only guests who have
+  not arrived. Everything else, everyone. A null fact counts as yes.
+- Without a usable answer of the LLM, with exactly one verdict for each change, the yellow changes are real, `judged` is false, and nothing is stored, so that the
+  next check asks again.
+- **Measured with Groq on Jan 1:** 60 invented changes, 6 times each. No real change was missed (0 of 228 answers), and 7
+  of the 22 that only changed the wording were sent. Then, with one letter in yellow, 76 changes 5 times each (a sixth
+  time had no answer): the first 60 gave the same result. Of the 7 pairs where one letter makes another word, 4 were
+  always told, 2 sometimes and 1 never ("clothes" and "cloths"); of the 9 typos, 7 were never told.
+- "Today" is in UTC, so an arrival rule is sent until one day after the arrival.
+
 ## 9. README decisions (draft, one line each)
 
 1. Unsupported question: every question must quote a sentence that exists in the rules; if the
@@ -409,9 +453,10 @@ pre-arrival-quiz/
     db/
       client.ts            connects to Supabase or PGlite
       migrate.ts           runs the migrations
-      migrations/001_init.sql
+      migrations/          001_init.sql, and 002_rules_updates.sql for the updates
       repo.ts              SQL for rules, quizzes and attempts
       reports.ts           SQL for the two reports
+      stays.ts             SQL for the guests who got a message and the comparisons of rules
     reservation.ts         recognizes the same reservation code written in another way
     attempts.ts            starts, answers and submits an attempt, and starts its retake
     sources/
@@ -431,6 +476,12 @@ pre-arrival-quiz/
       publish.ts           returns the stored quiz for the same rules, or generates and stores one
       deterministic.ts     no-LLM fallback generator
       draw.ts              draws N questions from the bank for an attempt (and for the retake)
+    updates/
+      changes.ts           compares two versions of the rules, sentence by sentence
+      light.ts             the traffic light: how sure the code is that a change is real
+      judge.ts             asks the LLM about the yellow changes
+      affected.ts          decides if a change affects a stay, and writes the update
+      check.ts             the weekly check of a building
     llm/
       client.ts            real provider (OpenAI-compatible) and fake provider
     api/

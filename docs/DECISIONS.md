@@ -103,6 +103,20 @@ Each one says who made it and why.
 | Which rules are the current ones | The ones downloaded last, not the ones whose quiz was stored last | Pipe, on Claude's proposal | A slow generation of old rules could end after the one of the new rules |
 | Graphify | Not used | Pipe | Not needed for this project |
 
+## Change 1: updates when the rules change every week (Dec 31)
+
+| Topic | Decision | Who | Why |
+| --- | --- | --- | --- |
+| Who already got the message | Whoever sends it, a person or a tool, says so with `POST /stays`, with the quiz of the link and the facts of the booking | Claude, reported to Pipe | The app sends no messages and has no booking data |
+| Compared with what | The rules of the last message of each guest, not those of last week | Claude, reported to Pipe | A guest who missed a week still gets every change, and nobody gets one twice |
+| Is a change real? | A traffic light: green (format or filler) is not, red (a word, a number, or words that swap) is, and yellow (a whole part moved, or one letter of a word changed) is for the LLM | Pipe asked to measure the LLM and to mix it with code; the colors were proposed by Claude, approved by Pipe | With 30 changes, 6 times each, the LLM failed in 14 of 120 answers about real changes, always with the same words in another order. A prompt with categories failed in 35 |
+| Who a change is for | Code decides with the title of the section: vehicles, pets, not arrived yet, or everyone. The LLM does not take part | Pipe | An LLM can make mistakes or change its answer, and this decides if a guest finds out |
+| Facts of the booking | Dates, vehicle and pets. Not children | Claude, approved by Pipe | Neither building has a section only about children, so nobody would use that fact |
+| Role of the LLM | Only its opinion about the yellow changes | Pipe, on Claude's proposal | It was right every time with the parts that moved. It failed with "only" and with "Cats, not dogs", so those are red. With one letter it can fail in rare pairs, but before this the code took all of them as typos |
+| If in doubt | The guest is told | Claude, reported to Pipe | One message too many is better than a guest who does not know a rule |
+| The booking changes | If it had ruled out a group, such as pets, and now it does not, or if a guest who had arrived now has not, the guest is compared again with the first message | Claude, reported to Pipe | No earlier update told those rules. It can repeat a change. Only a rule that changed and went back can be missed |
+| Sending | The app writes the update and does not send it. The guest counts as told only when the sender confirms it | Claude, reported to Pipe | If a message fails, the next check returns it again |
+
 ## Open
 
 - Nothing open.
